@@ -44,7 +44,7 @@
 * **Linux ARM64**: `vsub-linux-arm64.tar.gz`
 * **macOS ARM64（Apple Silicon）**: `vsub-macos-arm64.tar.gz`
 
-各アーカイブには、実行ファイル（`vsub` または `vsub.exe`）と、本体およびサードパーティのライセンス表記が入っています。サイズは 25〜35 MB 程度です。
+各アーカイブには、実行ファイル（`vsub` または `vsub.exe`）と、本体およびサードパーティのライセンス表記が入っています。サイズは 35〜50 MB 程度です。
 
 > [!NOTE]
 > * Intel Mac（x64）では、Node.js の SEA（単体実行ファイル化の機能）の制約のため、**方法 2（npm / pnpm）** をお使いください。

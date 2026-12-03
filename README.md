@@ -44,7 +44,7 @@ Download the prebuilt compressed archive for your operating system and CPU archi
 * **Linux ARM64**: `vsub-linux-arm64.tar.gz`
 * **macOS ARM64 (Apple Silicon)**: `vsub-macos-arm64.tar.gz`
 
-Each archive includes the standalone executable (`vsub` or `vsub.exe`) along with project and third-party license notices, compressed to ~25–35 MB for fast downloading.
+Each archive includes the standalone executable (`vsub` or `vsub.exe`) along with project and third-party license notices, compressed to ~35–50 MB for fast downloading.
 
 > [!NOTE]
 > * For Intel Mac (x64) environments, please use **Method 2 (npm / pnpm)** due to an upstream Node.js SEA limitation.
