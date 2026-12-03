@@ -42,6 +42,8 @@ describe("license generation during prepare", () => {
     runQuietly(() => runLicensesCli(["--data-only"], rootDir));
     const data = readData();
     expect(data).toContain("Dummy license text");
+    expect(data).not.toContain("Node.js@");
+    expect(data).not.toContain('"name": "Node.js"');
     expect(fs.existsSync(path.join(rootDir, "dist"))).toBe(false);
     writeLicensesDataModule(rootDir);
     expect(readData()).toBe(data);
@@ -108,13 +110,20 @@ describe("prepareBuild", () => {
     }
   });
 
-  it("matches the data written by generateLicenseFiles", () => {
+  it("preserves the dependency notices written by generateLicenseFiles", () => {
     setupProject();
-    runQuietly(() => generateLicenseFiles(rootDir));
+    writeFile("runtime/node", "");
+    writeFile("runtime/LICENSE", "Dummy runtime terms");
+    const execPath = path.join(rootDir, "runtime/node");
+    runQuietly(() => generateLicenseFiles(rootDir, { execPath, version: "26.0.0" }));
     const fromGenerate = readData();
+    expect(fromGenerate).toContain("Dummy runtime terms");
     expect(fs.existsSync(path.join(rootDir, "dist", "THIRD_PARTY_LICENSES.txt"))).toBe(true);
-    fs.rmSync(path.join(rootDir, "src", "licenses.data.ts"));
     writeLicensesDataModule(rootDir);
-    expect(readData()).toBe(fromGenerate);
+    const fromPrepare = readData();
+    const dependencyNotice = "Package:    dummy-dep@1.2.3";
+    expect(fromPrepare).toContain(dependencyNotice);
+    expect(fromPrepare.split(dependencyNotice)[1]).toBe(fromGenerate.split(dependencyNotice)[1]);
+    expect(fromPrepare).not.toContain("Dummy runtime terms");
   });
 });

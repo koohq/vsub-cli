@@ -501,9 +501,9 @@ export const ja: typeof en = {
   },
   licenses: {
     bannerTitle: "                  vsub-cli サードパーティライセンス一覧                  ",
-    intro1: "本ツール（単体実行バイナリおよび npm パッケージ）は以下の OSS ライブラリを含みます。",
-    intro2: "各ライブラリの権利表示およびライセンス条文は以下の通りです。",
-    repository: "リポジトリ:",
+    intro1:
+      "vsub-cli は、次のサードパーティのオープンソースソフトウェアを使っています（単体の実行ファイルは、これらのパッケージと Node.js 本体を含みます）。",
+    intro2: "各行は、名前・版・ライセンス・リポジトリです。",
     footerHint:
       "※ 全文テキストは `vsub licenses --full` または配布同梱の `THIRD_PARTY_LICENSES.txt` で確認できます。",
   },

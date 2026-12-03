@@ -499,9 +499,8 @@ export const en = {
   licenses: {
     bannerTitle: "                  vsub-cli Third-Party Software Licenses                  ",
     intro1:
-      "This tool (standalone executables and npm package) bundles the following OSS libraries.",
-    intro2: "Copyright notices and license terms for each library are listed below.",
-    repository: "Repository:",
+      "vsub-cli uses the following third-party open-source software (the standalone executables bundle these packages together with the Node.js runtime).",
+    intro2: "Each line shows the name, version, license, and repository.",
     footerHint:
       "* Full license text is available via `vsub licenses --full` or in the bundled `THIRD_PARTY_LICENSES.txt`.",
   },

@@ -1,15 +1,49 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as esbuild from "esbuild";
 import { describe, expect, it } from "vitest";
 import {
   computeFileSha256,
+  createBundleOptions,
   getDefaultArchiveName,
   getDefaultBinaryName,
   parseBuildArgs,
 } from "./build-binary.js";
+import { collectDependencyLicenses } from "./generate-licenses.js";
 
 describe("build-binary", () => {
+  it("collects a license entry for every bundled package", async () => {
+    const rootDir = fileURLToPath(new URL("../", import.meta.url));
+    const { metafile } = await esbuild.build({
+      ...createBundleOptions(rootDir, "0.0.0"),
+      write: false,
+      metafile: true,
+    });
+    const packageDirs = new Set<string>();
+    for (const input of Object.keys(metafile.inputs)) {
+      const segments = input.replaceAll("\\", "/").split("/");
+      const modulesIndex = segments.lastIndexOf("node_modules");
+      if (modulesIndex === -1) continue;
+
+      const packageDepth = segments[modulesIndex + 1]?.startsWith("@") ? 2 : 1;
+      packageDirs.add(segments.slice(0, modulesIndex + 1 + packageDepth).join("/"));
+    }
+
+    const bundledPackages = new Set<string>();
+    for (const dir of packageDirs) {
+      const packageJson = fs.readFileSync(path.resolve(rootDir, dir, "package.json"), "utf-8");
+      const { name, version } = JSON.parse(packageJson) as { name: string; version: string };
+      bundledPackages.add(`${name}@${version}`);
+    }
+    const coveredPackages = new Set(
+      collectDependencyLicenses(rootDir).map(({ name, version }) => `${name}@${version}`),
+    );
+    expect(bundledPackages.size).toBeGreaterThan(0);
+    expect([...bundledPackages].filter((pkg) => !coveredPackages.has(pkg))).toEqual([]);
+  }, 60_000);
+
   describe("getDefaultBinaryName", () => {
     it("should resolve Windows x64 binary name", () => {
       expect(getDefaultBinaryName("win32", "x64")).toBe("vsub-windows-x64.exe");

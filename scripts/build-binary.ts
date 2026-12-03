@@ -75,33 +75,15 @@ export function parseBuildArgs(args: string[]): BuildBinaryOptions {
   return options;
 }
 
-/**
- * Bundles TypeScript sources into a single CommonJS bundle for Node SEA.
- */
-export async function bundleApplication(rootDir = ROOT_DIR): Promise<string> {
-  const distDir = path.join(rootDir, "dist");
-  if (!fs.existsSync(distDir)) {
-    fs.mkdirSync(distDir, { recursive: true });
-  }
-
-  // Ensure license data and THIRD_PARTY_LICENSES.txt are up to date
-  generateLicenseFiles(rootDir);
-
-  const entryPoint = path.join(rootDir, "src", "index.ts");
-  const bundleOut = path.join(distDir, "bundle.cjs");
-
-  console.log(pc.cyan(`📦 Bundling with esbuild: ${entryPoint} -> ${bundleOut}`));
-
-  const pkgPath = path.join(rootDir, "package.json");
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version: string };
-
-  await esbuild.build({
-    entryPoints: [entryPoint],
+export function createBundleOptions(rootDir: string, version: string): esbuild.BuildOptions {
+  return {
+    absWorkingDir: path.resolve(rootDir),
+    entryPoints: [path.join(rootDir, "src", "index.ts")],
     bundle: true,
     platform: "node",
     target: "node26",
     format: "cjs",
-    outfile: bundleOut,
+    outfile: path.join(rootDir, "dist", "bundle.cjs"),
     minify: true,
     sourcemap: false,
     banner: {
@@ -109,9 +91,26 @@ export async function bundleApplication(rootDir = ROOT_DIR): Promise<string> {
     },
     define: {
       "process.env.NODE_ENV": '"production"',
-      "globalThis.__VSUB_VERSION__": JSON.stringify(pkg.version),
+      "globalThis.__VSUB_VERSION__": JSON.stringify(version),
     },
-  });
+  };
+}
+
+/**
+ * Bundles TypeScript sources into a single CommonJS bundle for Node SEA.
+ */
+export async function bundleApplication(rootDir = ROOT_DIR): Promise<string> {
+  // Ensure license data and THIRD_PARTY_LICENSES.txt are up to date
+  generateLicenseFiles(rootDir);
+
+  const entryPoint = path.join(rootDir, "src", "index.ts");
+  const bundleOut = path.join(rootDir, "dist", "bundle.cjs");
+
+  console.log(pc.cyan(`📦 Bundling with esbuild: ${entryPoint} -> ${bundleOut}`));
+
+  const pkgPath = path.join(rootDir, "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version: string };
+  await esbuild.build(createBundleOptions(rootDir, pkg.version));
 
   const stats = fs.statSync(bundleOut);
   const sizeMb = (stats.size / (1024 * 1024)).toFixed(2);
@@ -230,7 +229,7 @@ export async function buildStandaloneBinary(options: BuildBinaryOptions = {}): P
 
   // 3. Run node --build-sea
   console.log(pc.cyan(`⚡ Running node --build-sea ${seaConfigPath}...`));
-  await execa("node", ["--build-sea", seaConfigPath], {
+  await execa(process.execPath, ["--build-sea", seaConfigPath], {
     cwd: distDir,
     stdio: "inherit",
   });

@@ -6,9 +6,25 @@ export interface PackageLicenseInfo {
   name: string;
   version: string;
   license: string;
-  repository?: string;
-  author?: string;
-  licenseText?: string;
+  repository?: string | undefined;
+  author?: string | undefined;
+  licenseText?: string | undefined;
+}
+
+interface PackageManifest {
+  name?: string;
+  version?: string;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  license?: string;
+  licenses?: { type?: string }[];
+  repository?: string | { url?: string };
+  author?: string | { name?: string };
+}
+
+interface NodeRuntime {
+  execPath?: string | undefined;
+  version?: string | undefined;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -29,51 +45,115 @@ const LICENSE_FILENAMES = [
   "COPYING.md",
   "COPYING.txt",
 ];
+const README_FILENAMES = ["README.md", "README.markdown", "README"];
+const NOTICE_FILENAMES = ["NOTICE", "NOTICE.md", "NOTICE.txt"];
+
+function pickFileName(fileNames: readonly string[], candidates: readonly string[]) {
+  for (const candidate of candidates) {
+    const lowerCase = candidate.toLowerCase();
+    const match = fileNames.find((name) => name.toLowerCase() === lowerCase);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+export function pickLicenseFileName(fileNames: readonly string[]): string | undefined {
+  return pickFileName(fileNames, LICENSE_FILENAMES);
+}
 
 /**
  * Resolves the location of a package in node_modules, supporting scoped packages.
  */
-export function findPackageDir(rootDir: string, pkgName: string): string | null {
-  const candidates = [
-    path.join(rootDir, "node_modules", pkgName),
-    path.join(rootDir, "..", "..", "node_modules", pkgName),
-  ];
-
-  for (const dir of candidates) {
-    if (fs.existsSync(dir) && fs.existsSync(path.join(dir, "package.json"))) {
-      return dir;
-    }
-  }
-
-  // Search inside .pnpm virtual store if not found directly
-  const pnpmDir = path.join(rootDir, "node_modules", ".pnpm");
-  if (fs.existsSync(pnpmDir)) {
-    const entries = fs.readdirSync(pnpmDir);
-    const normalizedPkg = pkgName.replace("/", "+");
-    for (const entry of entries) {
-      if (entry.includes(normalizedPkg)) {
-        const potentialDir = path.join(pnpmDir, entry, "node_modules", pkgName);
-        if (fs.existsSync(potentialDir)) {
-          return potentialDir;
-        }
+export function findPackageDir(fromDir: string, pkgName: string): string | null {
+  let dir = path.resolve(fromDir);
+  while (true) {
+    if (path.basename(dir) !== "node_modules") {
+      const candidate = path.join(dir, "node_modules", pkgName);
+      if (fs.existsSync(path.join(candidate, "package.json"))) {
+        return fs.realpathSync(candidate);
       }
     }
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
   }
-
-  return null;
 }
 
-/**
- * Extracts license text from a package directory.
- */
-export function extractLicenseText(pkgDir: string): string | undefined {
-  for (const filename of LICENSE_FILENAMES) {
-    const fullPath = path.join(pkgDir, filename);
-    if (fs.existsSync(fullPath)) {
-      return fs.readFileSync(fullPath, "utf-8").trim();
+function extractReadmeLicense(readme: string): string | undefined {
+  const headings = readme.matchAll(
+    /^ {0,3}(?:#{1,6}(?:[ \t]+([^\r\n]*))?$|([^\s\r\n][^\r\n]*)\r?\n {0,3}(?:=+|-+)[ \t]*$)/gm,
+  );
+  let sectionStart: number | undefined;
+  let sectionEnd = readme.length;
+  for (const heading of headings) {
+    if (sectionStart !== undefined) {
+      sectionEnd = heading.index;
+      break;
+    }
+    const title = heading[1]?.replace(/[ \t]+#+[ \t]*$/, "") ?? heading[2];
+    if (/^licen[cs]e$/i.test(title?.trim() ?? "")) {
+      sectionStart = heading.index + heading[0].length;
     }
   }
-  return undefined;
+  if (sectionStart === undefined) return undefined;
+
+  const section = readme
+    .slice(sectionStart, sectionEnd)
+    .replace(/^(?:[^\S\r\n]*\r?\n)+|(?:\r?\n[^\S\r\n]*)+$/g, "");
+  return section.trim() ? section : undefined;
+}
+
+function readPackageLicense(pkgDir: string, license: string): string {
+  const fileNames = fs
+    .readdirSync(pkgDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+    .map((entry) => entry.name)
+    .sort();
+  const licenseFile = pickLicenseFileName(fileNames);
+  let licenseText: string | undefined;
+  if (licenseFile) {
+    licenseText = fs.readFileSync(path.join(pkgDir, licenseFile), "utf-8").trim();
+  } else {
+    const readmeFile = pickFileName(fileNames, README_FILENAMES);
+    if (readmeFile) {
+      licenseText = extractReadmeLicense(fs.readFileSync(path.join(pkgDir, readmeFile), "utf-8"));
+    }
+  }
+
+  licenseText ||= `License type: ${license} (no separate LICENSE file found)`;
+  const noticeFile = pickFileName(fileNames, NOTICE_FILENAMES);
+  if (noticeFile) {
+    const notice = fs.readFileSync(path.join(pkgDir, noticeFile), "utf-8").trim();
+    licenseText += `\n\n--- NOTICE ---\n${notice}`;
+  }
+  return licenseText;
+}
+
+function readManifest(pkgDir: string): PackageManifest {
+  return JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf-8")) as PackageManifest;
+}
+
+function packageLicense(
+  manifest: PackageManifest,
+  pkgDir: string,
+  name: string,
+  version: string,
+): PackageLicenseInfo {
+  const declaredLicense =
+    manifest.license ||
+    (Array.isArray(manifest.licenses)
+      ? manifest.licenses.map(({ type }) => type).join(", ")
+      : "UNKNOWN");
+  const license = typeof declaredLicense === "string" ? declaredLicense : "UNKNOWN";
+  return {
+    name,
+    version,
+    license,
+    repository:
+      typeof manifest.repository === "string" ? manifest.repository : manifest.repository?.url,
+    author: typeof manifest.author === "string" ? manifest.author : manifest.author?.name,
+    licenseText: readPackageLicense(pkgDir, license),
+  };
 }
 
 /**
@@ -85,58 +165,64 @@ export function collectDependencyLicenses(rootDir = ROOT_DIR): PackageLicenseInf
     throw new Error(`package.json not found at ${pkgJsonPath}`);
   }
 
-  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8"));
-  const dependencies: Record<string, string> = pkgJson.dependencies || {};
-  const results: PackageLicenseInfo[] = [];
+  const visitedDirs = new Set([fs.realpathSync(rootDir)]);
+  const results = new Map<string, PackageLicenseInfo>();
 
-  for (const pkgName of Object.keys(dependencies)) {
-    const pkgDir = findPackageDir(rootDir, pkgName);
-    if (!pkgDir) {
-      results.push({
-        name: pkgName,
-        version: dependencies[pkgName] || "unknown",
-        license: "UNKNOWN",
-        licenseText: "License file not found in node_modules.",
-      });
-      continue;
-    }
+  function visitDependencies(dir: string, manifest: PackageManifest): void {
+    const dependencies = { ...manifest.dependencies, ...manifest.optionalDependencies };
+    for (const [dependency, range] of Object.entries(dependencies)) {
+      const pkgDir = findPackageDir(dir, dependency);
+      const requestedVersion = range || "unknown";
+      const requestedId = `${dependency}@${requestedVersion}`;
+      if (!pkgDir) {
+        if (
+          !Object.hasOwn(manifest.optionalDependencies ?? {}, dependency) &&
+          !results.has(requestedId)
+        ) {
+          results.set(requestedId, {
+            name: dependency,
+            version: requestedVersion,
+            license: "UNKNOWN",
+            licenseText: "License file not found in node_modules.",
+          });
+        }
+        continue;
+      }
+      if (visitedDirs.has(pkgDir)) continue;
+      visitedDirs.add(pkgDir);
 
-    try {
-      const depPkgJson = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf-8"));
-      const license =
-        depPkgJson.license ||
-        (Array.isArray(depPkgJson.licenses)
-          ? depPkgJson.licenses.map((l: { type?: string }) => l.type).join(", ")
-          : "UNKNOWN");
-
-      const repo =
-        typeof depPkgJson.repository === "string"
-          ? depPkgJson.repository
-          : depPkgJson.repository?.url;
-
-      const author =
-        typeof depPkgJson.author === "string" ? depPkgJson.author : depPkgJson.author?.name;
-
-      const licenseText = extractLicenseText(pkgDir);
-
-      results.push({
-        name: depPkgJson.name || pkgName,
-        version: depPkgJson.version || dependencies[pkgName] || "unknown",
-        license: typeof license === "string" ? license : "UNKNOWN",
-        repository: repo,
-        author: author,
-        licenseText: licenseText || `License type: ${license} (no separate LICENSE file found)`,
-      });
-    } catch {
-      results.push({
-        name: pkgName,
-        version: dependencies[pkgName] || "unknown",
-        license: "UNKNOWN",
-      });
+      let installed: PackageManifest;
+      try {
+        installed = readManifest(pkgDir);
+      } catch {
+        if (!results.has(requestedId)) {
+          results.set(requestedId, {
+            name: dependency,
+            version: requestedVersion,
+            license: "UNKNOWN",
+          });
+        }
+        continue;
+      }
+      const name = installed.name || dependency;
+      const version = installed.version || requestedVersion;
+      const id = `${name}@${version}`;
+      if (!results.has(id) || results.get(id)?.license === "UNKNOWN") {
+        try {
+          results.set(id, packageLicense(installed, pkgDir, name, version));
+        } catch {
+          if (!results.has(id)) results.set(id, { name, version, license: "UNKNOWN" });
+        }
+      }
+      // Equal name-version pairs can still resolve different children from different directories.
+      visitDependencies(pkgDir, installed);
     }
   }
 
-  return results.sort((a, b) => a.name.localeCompare(b.name));
+  visitDependencies(rootDir, readManifest(rootDir));
+  return [...results.values()].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version),
+  );
 }
 
 /**
@@ -148,8 +234,10 @@ export function formatLicensesText(licenses: PackageLicenseInfo[]): string {
   lines.push("                          THIRD-PARTY SOFTWARE NOTICES                          ");
   lines.push("================================================================================");
   lines.push("");
-  lines.push("This binary distribution bundles the following open-source software libraries.");
-  lines.push("Each library is governed by its respective license terms below.");
+  lines.push("vsub-cli uses the following third-party open-source software: its production");
+  lines.push("npm dependencies, direct and indirect (bundled into the standalone executables),");
+  lines.push("and, in the standalone executables only, the Node.js runtime.");
+  lines.push("Each component is governed by its respective license terms below.");
   lines.push("");
 
   for (const item of licenses) {
@@ -182,8 +270,7 @@ export interface EmbeddedLicense {
   name: string;
   version: string;
   license: string;
-  repository?: string;
-  licenseText: string;
+  repository?: string | undefined;
 }
 
 export const EMBEDDED_LICENSES: EmbeddedLicense[] = ${JSON.stringify(
@@ -192,7 +279,6 @@ export const EMBEDDED_LICENSES: EmbeddedLicense[] = ${JSON.stringify(
       version: l.version,
       license: l.license,
       repository: l.repository,
-      licenseText: l.licenseText || "",
     })),
     null,
     2,
@@ -214,8 +300,24 @@ export function writeLicensesDataModule(rootDir = ROOT_DIR): void {
 /**
  * Writes THIRD_PARTY_LICENSES.txt to dist/ and generates src/licenses.data.ts.
  */
-export function generateLicenseFiles(rootDir = ROOT_DIR): void {
-  const licenses = collectDependencyLicenses(rootDir);
+export function generateLicenseFiles(rootDir = ROOT_DIR, runtime: NodeRuntime = {}): void {
+  const execDir = path.dirname(runtime.execPath ?? process.execPath);
+  const licensePath = [path.join(execDir, "LICENSE"), path.join(execDir, "..", "LICENSE")].find(
+    (candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile(),
+  );
+  if (!licensePath) {
+    throw new Error(
+      "Node.js LICENSE not found beside the running Node.js executable or in its parent directory. The standalone executable embeds this runtime and requires its license notice.",
+    );
+  }
+  const nodeLicense: PackageLicenseInfo = {
+    name: "Node.js",
+    version: (runtime.version ?? process.version).replace(/^v/, ""),
+    license: "MIT and others",
+    repository: "https://github.com/nodejs/node",
+    licenseText: fs.readFileSync(licensePath, "utf-8").trim(),
+  };
+  const licenses = [nodeLicense, ...collectDependencyLicenses(rootDir)];
 
   // 1. Write dist/THIRD_PARTY_LICENSES.txt
   const distDir = path.join(rootDir, "dist");

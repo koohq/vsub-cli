@@ -26,6 +26,23 @@ export function getThirdPartyLicensesText(): string {
   return THIRD_PARTY_LICENSES_TEXT;
 }
 
+export function formatLicenseSummary(licenses: readonly EmbeddedLicense[]): string[] {
+  let nameWidth = 0;
+  let versionWidth = 0;
+  for (const { name, version } of licenses) {
+    nameWidth = Math.max(nameWidth, name.length);
+    versionWidth = Math.max(versionWidth, version.length + 1);
+  }
+
+  return licenses.map((item) => {
+    const name = pc.bold(pc.green(item.name.padEnd(nameWidth)));
+    const version = pc.dim(`v${item.version}`.padEnd(versionWidth));
+    const license = pc.yellow(item.license);
+    const repository = item.repository ? `  ${pc.cyan(item.repository)}` : "";
+    return `${name}  ${version}  [${license}]${repository}`;
+  });
+}
+
 /**
  * Prints third-party open source licenses and notices to the terminal.
  */
@@ -50,23 +67,11 @@ export function printLicenses(options: PrintLicensesOptions = {}): void {
   out(m.intro2);
   out("");
 
-  for (const item of EMBEDDED_LICENSES) {
-    out(
-      `${pc.bold(pc.green(item.name))} ${pc.dim(`v${item.version}`)}  [${pc.yellow(item.license)}]`,
-    );
-    if (item.repository) {
-      out(`  ${pc.dim(m.repository)} ${pc.cyan(item.repository)}`);
-    }
-    out("");
-    // Indent license text
-    const indented = item.licenseText
-      .split("\n")
-      .map((line) => `    ${line}`)
-      .join("\n");
-    out(pc.dim(indented));
-    out(`\n${pc.dim("----------------------------------------------------------------")}\n`);
+  for (const line of formatLicenseSummary(EMBEDDED_LICENSES)) {
+    out(line);
   }
 
+  out("");
   out(pc.dim(m.footerHint));
   out("");
 }
