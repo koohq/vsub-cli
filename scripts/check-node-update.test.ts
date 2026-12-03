@@ -1,14 +1,21 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   compareSemVer,
   determineNodeUpdate,
   type NodeRelease,
   parseSemVer,
-  updateVersionFiles,
+  readCurrentNodeVersion,
+  readMiseNodeVersion,
+  updateMiseNodeVersion,
 } from "./check-node-update.js";
+
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+const miseContent = '[tools]\nnode = "26.8.2"\npnpm = "latest"\n';
+const missingNodeContent = '[tools]\npnpm = "latest"\n';
 
 describe("check-node-update", () => {
   describe("parseSemVer & compareSemVer", () => {
@@ -132,25 +139,79 @@ describe("check-node-update", () => {
     });
   });
 
-  describe("updateVersionFiles", () => {
-    it("correctly writes new version to .node-version and mise.toml", () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-update-test-"));
-      try {
-        const nodeVersionFile = path.join(tmpDir, ".node-version");
-        const miseTomlFile = path.join(tmpDir, "mise.toml");
+  describe("readMiseNodeVersion", () => {
+    it.each([miseContent, miseContent.replaceAll("\n", "\r\n"), 'node="26.8.2"'])(
+      "reads the version from %j",
+      (content) => {
+        expect(readMiseNodeVersion(content)).toBe("26.8.2");
+      },
+    );
 
-        fs.writeFileSync(nodeVersionFile, "26.8.2\n", "utf-8");
-        fs.writeFileSync(miseTomlFile, '[tools]\nnode = "26.8.2"\npnpm = "latest"\n', "utf-8");
-
-        updateVersionFiles(tmpDir, "26.9.0");
-
-        expect(fs.readFileSync(nodeVersionFile, "utf-8").trim()).toBe("26.9.0");
-        expect(fs.readFileSync(miseTomlFile, "utf-8")).toBe(
-          '[tools]\nnode = "26.9.0"\npnpm = "latest"\n',
-        );
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
+    it.each([
+      '[tools]\n# node = "1.0.0"\nnodejs = "1.0.0"\n',
+      '[tools]\nnode = { version = "1.0.0" }\n',
+      missingNodeContent,
+    ])("throws when %j has no supported Node version line", (content) => {
+      expect(() => readMiseNodeVersion(content)).toThrow(/No node .* in mise\.toml/);
     });
+  });
+
+  describe("mise.toml files", () => {
+    let tmpDir: string;
+    let miseTomlFile: string;
+
+    beforeEach(() => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-update-test-"));
+      miseTomlFile = path.join(tmpDir, "mise.toml");
+    });
+
+    afterEach(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it("updates only the Node version, preserving CRLF and the file ending", () => {
+      fs.writeFileSync(
+        miseTomlFile,
+        '[tools]\r\n# node = "1.0.0"\r\n  node  =  "26.8.2" # pinned\r\npnpm = "latest"',
+        "utf-8",
+      );
+
+      updateMiseNodeVersion(tmpDir, "26.9.0");
+
+      expect(fs.readFileSync(miseTomlFile, "utf-8")).toBe(
+        '[tools]\r\n# node = "1.0.0"\r\n  node  =  "26.9.0" # pinned\r\npnpm = "latest"',
+      );
+      expect(fs.readdirSync(tmpDir)).toEqual(["mise.toml"]);
+    });
+
+    it("throws without creating files when mise.toml is missing", () => {
+      expect(() => updateMiseNodeVersion(tmpDir, "26.9.0")).toThrow("mise.toml not found at");
+      expect(fs.readdirSync(tmpDir)).toEqual([]);
+    });
+
+    it("throws without changing the file when the Node version line is missing", () => {
+      fs.writeFileSync(miseTomlFile, missingNodeContent, "utf-8");
+
+      expect(() => updateMiseNodeVersion(tmpDir, "26.9.0")).toThrow(/No node .* in mise\.toml/);
+      expect(fs.readFileSync(miseTomlFile, "utf-8")).toBe(missingNodeContent);
+      expect(fs.readdirSync(tmpDir)).toEqual(["mise.toml"]);
+    });
+
+    it("reads the current Node version from mise.toml", () => {
+      fs.writeFileSync(miseTomlFile, miseContent, "utf-8");
+
+      expect(readCurrentNodeVersion(tmpDir)).toBe("26.8.2");
+    });
+
+    it("throws when reading a missing mise.toml", () => {
+      expect(() => readCurrentNodeVersion(tmpDir)).toThrow("mise.toml not found at");
+    });
+  });
+
+  it("reads a pinned SemVer from the repository's mise.toml", () => {
+    const version = readCurrentNodeVersion(repoRoot);
+
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(parseSemVer(version).raw).toBe(version);
   });
 });

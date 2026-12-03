@@ -7,9 +7,9 @@ inputs:
     required: false
     default: ""
   node-version-file:
-    description: "Path to file containing Node.js version"
+    description: "Path to the file holding the Node.js version (mise.toml by default)"
     required: false
-    default: ".node-version"
+    default: "mise.toml"
   install-deps:
     description: "Whether to run pnpm install --frozen-lockfile"
     required: false

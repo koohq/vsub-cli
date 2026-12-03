@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+const MISE_NODE_VERSION_LINE = /^([ \t]*node[ \t]*=[ \t]*)"([^"\r\n]+)"/m;
+
 export interface SemVer {
   major: number;
   minor: number;
@@ -189,23 +191,40 @@ export function determineNodeUpdate(
 }
 
 /**
- * Updates .node-version and mise.toml with the new target version.
+ * Reads the first quoted Node.js version assignment from mise.toml content.
  */
-export function updateVersionFiles(rootDir: string, newVersion: string): void {
-  const nodeVersionPath = path.join(rootDir, ".node-version");
-  const miseTomlPath = path.join(rootDir, "mise.toml");
-
-  // 1. Update .node-version
-  fs.writeFileSync(nodeVersionPath, `${newVersion}\n`, "utf-8");
-  console.log(`Updated ${nodeVersionPath} -> ${newVersion}`);
-
-  // 2. Update mise.toml
-  if (fs.existsSync(miseTomlPath)) {
-    let miseContent = fs.readFileSync(miseTomlPath, "utf-8");
-    miseContent = miseContent.replace(/(node\s*=\s*)"[^"]+"/, `$1"${newVersion}"`);
-    fs.writeFileSync(miseTomlPath, miseContent, "utf-8");
-    console.log(`Updated ${miseTomlPath} -> node = "${newVersion}"`);
+export function readMiseNodeVersion(content: string): string {
+  const version = MISE_NODE_VERSION_LINE.exec(content)?.[2];
+  if (version === undefined) {
+    throw new Error('No node = "<version>" line found in mise.toml');
   }
+  return version;
+}
+
+function readMiseToml(miseTomlPath: string): string {
+  if (!fs.existsSync(miseTomlPath)) {
+    throw new Error(`mise.toml not found at ${miseTomlPath}`);
+  }
+  return fs.readFileSync(miseTomlPath, "utf-8");
+}
+
+export function readCurrentNodeVersion(rootDir: string): string {
+  return readMiseNodeVersion(readMiseToml(path.join(rootDir, "mise.toml")));
+}
+
+/**
+ * Updates the Node.js version in mise.toml with the new target version.
+ */
+export function updateMiseNodeVersion(rootDir: string, newVersion: string): void {
+  const miseTomlPath = path.join(rootDir, "mise.toml");
+  const content = readMiseToml(miseTomlPath);
+  readMiseNodeVersion(content);
+  const updatedContent = content.replace(
+    MISE_NODE_VERSION_LINE,
+    (_match, prefix: string) => `${prefix}"${newVersion}"`,
+  );
+  fs.writeFileSync(miseTomlPath, updatedContent, "utf-8");
+  console.log(`Updated ${miseTomlPath} -> node = "${newVersion}"`);
 }
 
 /**
@@ -219,11 +238,7 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
   const isDryRun = args.includes("--dry-run");
   const isForce = args.includes("--force");
 
-  const nodeVersionFile = path.join(rootDir, ".node-version");
-  if (!fs.existsSync(nodeVersionFile)) {
-    throw new Error(`.node-version not found at ${nodeVersionFile}`);
-  }
-  const currentVersion = fs.readFileSync(nodeVersionFile, "utf-8").trim();
+  const currentVersion = readCurrentNodeVersion(rootDir);
 
   console.log(`Checking Node.js updates for current version: ${currentVersion}...`);
   console.log(`Options: dry-run=${isDryRun}, force=${isForce}`);
@@ -245,7 +260,7 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
     );
 
     if (!isDryRun) {
-      updateVersionFiles(rootDir, result.targetVersion);
+      updateMiseNodeVersion(rootDir, result.targetVersion);
     } else {
       console.log(`[DRY-RUN] Skipped writing files.`);
     }
