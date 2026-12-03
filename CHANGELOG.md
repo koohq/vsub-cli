@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.12.1](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.12.0...vsub-cli-v1.12.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* keep the original subtitle tracks when embedding subtitles ([b72cce3](https://github.com/koohq/vsub-cli/commit/b72cce3d980ee6c4a1b30645429f3df5db4a1da1))
+* show the --refine result line with --verbose ([ee20415](https://github.com/koohq/vsub-cli/commit/ee20415c5b28c5258163d88985c225a8c685c325))
+
 ## [1.12.0](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.11.0...vsub-cli-v1.12.0) (2026-11-14)
 
 
