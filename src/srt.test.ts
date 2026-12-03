@@ -7,10 +7,28 @@ import {
   parseSrt,
   parseSrtTime,
   reflowSrtEntries,
+  splitIntoWordSegments,
   stringifySrt,
 } from "./srt.js";
 
 describe("srt.ts", () => {
+  describe("splitIntoWordSegments", () => {
+    it.each([
+      ["駅前のお店で価格を調べる", "価格"],
+      ["车站附近的商店比较了价格区间", "价格"],
+      ["오늘 아침에 시장에서 과일을 샀어요", " "],
+      ["AI画像の価格を調べる。", "AI"],
+    ])("preserves every segment of %s", (text, word) => {
+      const segments = splitIntoWordSegments(text);
+      expect(segments).toContain(word);
+      expect(segments.join("")).toBe(text);
+    });
+
+    it("returns no segments for empty text", () => {
+      expect(splitIntoWordSegments("")).toEqual([]);
+    });
+  });
+
   describe("parseSrt", () => {
     it("should parse standard SRT content correctly", () => {
       const srtText = `1
@@ -271,6 +289,64 @@ Second entry
   });
 
   describe("reflowSrtEntries", () => {
+    function reflow(text: string, maxLength: number) {
+      return reflowSrtEntries(
+        [{ id: 1, startTime: "00:00:01,000", endTime: "00:00:05,000", text }],
+        { maxLength },
+      );
+    }
+
+    it.each([
+      { text: "駅前のお店で価格を調べる", maxLength: 7, lines: ["駅前のお店で", "価格を調べる"] },
+      {
+        text: "车站附近的商店比较了价格区间",
+        maxLength: 6,
+        lines: ["车站附近的", "商店比较了", "价格区间"],
+      },
+    ])(
+      "reflows $text at word boundaries with continuous timestamps",
+      ({ text, maxLength, lines }) => {
+        const result = reflow(text, maxLength);
+        const actualLines = result.map((entry) => entry.text);
+        expect(actualLines).toEqual(lines);
+        expect(actualLines.join("")).toBe(text);
+        expect(result[0]?.startTime).toBe("00:00:01,000");
+        expect(result.at(-1)?.endTime).toBe("00:00:05,000");
+        const segments = new Intl.Segmenter("ja", { granularity: "word" }).segment(text);
+        let offset = 0;
+        for (const [index, entry] of result.entries()) {
+          expect(entry.text.length).toBeLessThanOrEqual(maxLength);
+          expect(segments.containing(offset)?.index).toBe(offset);
+          if (index > 0) expect(entry.startTime).toBe(result[index - 1]?.endTime);
+          offset += entry.text.length;
+        }
+      },
+    );
+
+    it("splits only the overlong word and packs its remainder with the next word", () => {
+      expect(reflow("新しいコンピューターを学ぶ", 5).map((entry) => entry.text)).toEqual([
+        "新しい",
+        "コンピュー",
+        "ターを学ぶ",
+      ]);
+    });
+
+    it.each([
+      ["駅前で「価格」…", ["駅前で", "「価格」…"]],
+      ["駅前のお店「価格」", ["駅前のお店", "「価格」"]],
+      ["駅前のお店で…見る", ["駅前のお店", "で…見る"]],
+    ])("keeps brackets and punctuation with adjacent words in %s", (text, lines) => {
+      expect(reflow(text, 6).map((entry) => entry.text)).toEqual(lines);
+    });
+
+    it("keeps Korean spaces inside lines and trims them at line breaks", () => {
+      expect(reflow("오늘 아침에 시장에서 과일을 샀어요", 8).map((entry) => entry.text)).toEqual([
+        "오늘 아침에",
+        "시장에서 과일을",
+        "샀어요",
+      ]);
+    });
+
     it("should return empty array for empty input", () => {
       expect(reflowSrtEntries([])).toEqual([]);
     });

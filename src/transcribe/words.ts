@@ -4,7 +4,10 @@ import {
   DEFAULT_MAX_LENGTH_LATIN,
   formatSrtTimeMs,
   isCjkText,
+  OPENING_BRACKET_ONLY_REGEX,
+  PUNCTUATION_ONLY_REGEX,
   type SrtEntry,
+  splitIntoWordSegments,
 } from "../srt.js";
 import type { TimedText } from "./transcriber.js";
 
@@ -41,8 +44,6 @@ const SPLIT_FRACTION_MAX = 0.75;
 /** Gap rounding unit (ms) when comparing split positions. */
 const SPLIT_GAP_UNIT_MS = 10;
 
-const PUNCTUATION_ONLY_REGEX = /^[\p{P}\p{S}\s]+$/u;
-const OPENING_BRACKET_ONLY_REGEX = /^[「『（(［[｛{〈《【“‘"']+$/u;
 const SENTENCE_END_REGEX = /[。．！？.!?…][」』）)"'”’]*$/u;
 const CLAUSE_END_REGEX = /[、，,；;：:・][」』）)"'”’]*$/u;
 const CJK_FULLWIDTH_REGEX =
@@ -147,7 +148,13 @@ function exceedsLimits(group: Group, limits: Limits): boolean {
 }
 
 /** Scores the split before `group[j]`; larger tuples are better (compared in order). */
-function splitScore(group: Group, j: number, leftLength: number, totalLength: number): number[] {
+function splitScore(
+  group: Group,
+  j: number,
+  leftLength: number,
+  totalLength: number,
+  atWordBoundary: boolean,
+): number[] {
   const previous = group[j - 1] as Word;
   const next = group[j] as Word;
   const fraction = leftLength / totalLength;
@@ -158,6 +165,7 @@ function splitScore(group: Group, j: number, leftLength: number, totalLength: nu
   return [
     inMiddle,
     punctuation,
+    atWordBoundary ? 1 : 0,
     Math.round(gapBetween(previous, next) / SPLIT_GAP_UNIT_MS),
     -Math.abs(fraction - 0.5),
   ];
@@ -176,11 +184,24 @@ function isBetter(candidate: number[], best: number[]): boolean {
 function splitToLimits(group: Group, limits: Limits): Group[] {
   if (group.length <= 1 || !exceedsLimits(group, limits)) return [group];
 
-  const totalLength = joinTexts(group.map((w) => w.text)).length;
+  const text = joinTexts(group.map((w) => w.text));
+  const wordBoundaries = new Set<number>();
+  let offset = 0;
+  for (const segment of splitIntoWordSegments(text)) {
+    wordBoundaries.add(offset);
+    offset += segment.length;
+  }
+
   let best: { j: number; score: number[] } | undefined;
   let leftText = (group[0] as Word).text;
   for (let j = 1; j < group.length; j++) {
-    const score = splitScore(group, j, leftText.length, totalLength);
+    const score = splitScore(
+      group,
+      j,
+      leftText.length,
+      text.length,
+      wordBoundaries.has(leftText.length),
+    );
     if (!best || isBetter(score, best.score)) best = { j, score };
     const nextText = (group[j] as Word).text;
     leftText += (needsSpace(leftText, nextText) ? " " : "") + nextText;

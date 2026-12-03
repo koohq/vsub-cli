@@ -13,6 +13,20 @@ export const DEFAULT_MAX_DURATION_SECONDS = 7;
 const CJK_REGEX =
   /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\uac00-\ud7af]/;
 
+export const PUNCTUATION_ONLY_REGEX = /^[\p{P}\p{S}\s]+$/u;
+export const OPENING_BRACKET_ONLY_REGEX = /^[「『（(［[｛{〈《【“‘"']+$/u;
+
+// ICU uses the same CJK word dictionaries regardless of the requested locale.
+const wordSegmenter = new Intl.Segmenter("ja", { granularity: "word" });
+
+/**
+ * Splits text into word segments (Intl.Segmenter, including spaces and punctuation).
+ * Joining the segments gives back the text.
+ */
+export function splitIntoWordSegments(text: string): string[] {
+  return Array.from(wordSegmenter.segment(text), ({ segment }) => segment);
+}
+
 /**
  * Checks if a string contains CJK (Japanese, Chinese, Korean) characters.
  */
@@ -177,6 +191,29 @@ export interface ReflowOptions {
   noReflow?: boolean | undefined;
 }
 
+/** Attaches punctuation and spaces to adjacent CJK word segments. */
+function cjkWordUnits(text: string): string[] {
+  const units: string[] = [];
+  let pendingPrefix = "";
+  for (const segment of splitIntoWordSegments(text)) {
+    const last = units.length - 1;
+    if (!PUNCTUATION_ONLY_REGEX.test(segment)) {
+      units.push(pendingPrefix + segment);
+      pendingPrefix = "";
+    } else if (last >= 0 && !pendingPrefix && !OPENING_BRACKET_ONLY_REGEX.test(segment)) {
+      units[last] += segment;
+    } else {
+      pendingPrefix += segment;
+    }
+  }
+  if (pendingPrefix) {
+    const last = units.length - 1;
+    if (last >= 0) units[last] += pendingPrefix;
+    else units.push(pendingPrefix);
+  }
+  return units;
+}
+
 /**
  * Splits a clause into words or character chunks when words exceed maxLength.
  */
@@ -184,21 +221,8 @@ function splitClauseIntoWords(clause: string, maxLength: number, isCjk: boolean)
   const trimmed = clause.trim();
   if (trimmed.length <= maxLength) return [trimmed];
 
-  if (isCjk) {
-    const chunks: string[] = [];
-    let remaining = trimmed;
-    while (remaining.length > maxLength) {
-      chunks.push(remaining.slice(0, maxLength));
-      remaining = remaining.slice(maxLength);
-    }
-    if (remaining) {
-      chunks.push(remaining);
-    }
-    return chunks;
-  }
-
-  const words = trimmed.split(/\s+/).filter(Boolean);
-  if (words.length <= 1) {
+  const words = isCjk ? cjkWordUnits(trimmed) : trimmed.split(/\s+/).filter(Boolean);
+  if (!isCjk && words.length <= 1) {
     // Unbroken token exceeding maxLength
     const chunks: string[] = [];
     let remaining = trimmed;
@@ -214,17 +238,18 @@ function splitClauseIntoWords(clause: string, maxLength: number, isCjk: boolean)
 
   const packedWords: string[] = [];
   let current = "";
+  const separator = isCjk ? "" : " ";
 
   for (const word of words) {
-    if (word.length > maxLength) {
+    if (word.trimEnd().length > maxLength) {
       if (current) {
-        packedWords.push(current);
+        packedWords.push(current.trim());
         current = "";
       }
       let remaining = word;
-      while (remaining.length > maxLength) {
-        packedWords.push(remaining.slice(0, maxLength));
-        remaining = remaining.slice(maxLength);
+      while (remaining.trimEnd().length > maxLength) {
+        packedWords.push(remaining.slice(0, maxLength).trimEnd());
+        remaining = remaining.slice(maxLength).trimStart();
       }
       if (remaining) {
         current = remaining;
@@ -235,18 +260,18 @@ function splitClauseIntoWords(clause: string, maxLength: number, isCjk: boolean)
     if (!current) {
       current = word;
     } else {
-      const candidate = `${current} ${word}`;
-      if (candidate.length <= maxLength) {
+      const candidate = `${current}${separator}${word}`;
+      if (candidate.trimEnd().length <= maxLength) {
         current = candidate;
       } else {
-        packedWords.push(current);
+        packedWords.push(current.trim());
         current = word;
       }
     }
   }
 
   if (current) {
-    packedWords.push(current);
+    packedWords.push(current.trim());
   }
 
   return packedWords;

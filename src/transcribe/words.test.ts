@@ -195,6 +195,53 @@ describe("buildEntriesFromWords", () => {
     });
   });
 
+  describe("word boundaries when splitting overlong groups", () => {
+    function timedPieces(pieces: string[], gaps: ReadonlyMap<number, number>): TimedText[] {
+      let time = 0;
+      return pieces.map((piece, index) => {
+        time += gaps.get(index) ?? 0;
+        const word = w(time, time + 0.1, piece);
+        time = word.end;
+        return word;
+      });
+    }
+
+    it.each([
+      ["駅前のお店で野菜と果物の価格を調べて帰ります", "価格"],
+      ["今天在车站附近的商店比较商品价格区间", "价格"],
+    ])("favors word boundaries over the longest gap in %s", (phrase, word) => {
+      const text = phrase.repeat(2);
+      const gapAt = text.indexOf(word) + 1;
+      const segments = new Intl.Segmenter("ja", { granularity: "word" }).segment(text);
+      expect(segments.containing(gapAt)?.segment).toBe(word);
+      expect(segments.containing(phrase.length)?.index).toBe(phrase.length);
+      const words = timedPieces([...text], new Map([[gapAt, 0.12]]));
+      expect(build(words).map((entry) => entry.text)).toEqual([phrase, phrase]);
+    });
+
+    it("still uses the longest gap when there is no word boundary in the middle", () => {
+      const words = timedPieces([..."コンピューター"], new Map([[4, 0.12]]));
+      expect(build(words, { maxLength: 5 }).map((entry) => entry.text)).toEqual([
+        "コンピュ",
+        "ーター",
+      ]);
+    });
+
+    it("aligns word boundaries with multi-character pieces and adjacent Latin text", () => {
+      const words = timedPieces(
+        ["駅前", "で", "AI", "画像", "の", "価", "格", "を", "調べる"],
+        new Map([
+          [3, 0.06],
+          [6, 0.12],
+        ]),
+      );
+      expect(build(words, { maxLength: 10 }).map((entry) => entry.text)).toEqual([
+        "駅前でAI",
+        "画像の価格を調べる",
+      ]);
+    });
+  });
+
   describe("boundaries and edges", () => {
     it.each([
       { name: "exactly 2.0s", gapStart: 2.5, expectedEnd: 0.5 },
