@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.12.2](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.12.1...vsub-cli-v1.12.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* list indirect dependencies and the Node.js runtime in license notices ([d9c79da](https://github.com/koohq/vsub-cli/commit/d9c79da11876d823875404e585accda23e5072ef))
+
 ## [1.12.1](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.12.0...vsub-cli-v1.12.1) (2026-12-03)
 
 
