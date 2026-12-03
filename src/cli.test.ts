@@ -1737,6 +1737,16 @@ describe("CLI integration harness", () => {
         },
       );
 
+      it("prints the translate refinement result once in verbose mode", async () => {
+        const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.spyOn(process.stdout, "write").mockReturnValue(true);
+        await runCli("translate", dummySrtPath, "--refine", "--stdout", "--verbose");
+        const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
+        expect(lines.filter((line) => line.includes("Subtitle text refined"))).toEqual([
+          "✔ ✍️ [1/3] Subtitle text refined - 2/2 lines changed",
+        ]);
+      });
+
       it("reuses subtitle refinement cache and reports step one progress", async () => {
         const create = vi.spyOn(selectModule, "createTextModel");
         const spinner = ui.createSpinner("", { isSilent: true });

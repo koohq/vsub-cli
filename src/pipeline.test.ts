@@ -139,6 +139,23 @@ describe("pipeline.ts", () => {
       return { file, start, model, options };
     }
 
+    it.each([
+      { task: "media", label: "✍️ [2/4] Transcript refined" },
+      { task: "chapters", label: "Transcript refined" },
+    ] as const)(
+      "prints the $task refinement result once in verbose mode",
+      async ({ task, label }) => {
+        const { options } = setup();
+        const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+        const run = task === "media" ? processMediaPipeline : processChaptersPipeline;
+        await run({ ...options, verbose: true, noCache: true, refine: true, stdout: true });
+        const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
+        expect(lines.filter((line) => line.includes("Transcript refined"))).toEqual([
+          `✔ ${label} - 0/1 lines changed`,
+        ]);
+      },
+    );
+
     it.each(["media", "chapters", "summary"] as const)(
       "logs text generation once for verbose %s only",
       async (task) => {

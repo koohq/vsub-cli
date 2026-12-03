@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cacheModule from "./cache.js";
 import { computeGlossaryHash } from "./glossary.js";
+import { getI18n } from "./i18n/index.js";
 import {
   findCachedRefinement,
   type RefineSourceEntriesParams,
@@ -94,6 +95,38 @@ describe("src/refine.ts", () => {
     });
     saveCacheSpy = vi.spyOn(cacheModule, "saveRefinementCache").mockImplementation(() => {});
   });
+
+  it.each([
+    { cached: false, custom: false },
+    { cached: true, custom: false },
+    { cached: false, custom: true },
+    { cached: true, custom: true },
+  ])(
+    "prints verbose completion once (cached: $cached, custom: $custom)",
+    async ({ cached, custom }) => {
+      const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+      const m = getI18n("en").pipeline;
+      await refineSourceEntries(
+        createParams({
+          verbose: true,
+          mediaCache: cached ? createMediaCacheWithRefinement(refinedSampleEntries) : null,
+          messages: custom
+            ? {
+                refining: m.textTaskRefining,
+                refined: m.textTaskRefined,
+                fallbackWarn: m.textTaskRefineFallbackWarn,
+              }
+            : undefined,
+        }),
+      );
+
+      const label = custom ? "Transcript refined" : "✍️ [2/4] Transcript refined";
+      expect(stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)))).toEqual([
+        `✔ ${label} - 1/2 lines changed${cached ? " [⚡ Cached]" : ""}`,
+      ]);
+      expect(mockSpinner.succeed).not.toHaveBeenCalled();
+    },
+  );
 
   it("uses custom messages for start, progress, completion and cached completion", async () => {
     const messages = {
@@ -281,6 +314,7 @@ describe("src/refine.ts", () => {
         "⚠️ [2/4] Refinement kept the original text for 1/2 chunks (the model's answer did not match the input lines)";
       if (verbose) {
         expect(error.mock.calls.map(([text]) => stripVTControlCharacters(String(text)))).toEqual([
+          "✔ ✍️ [2/4] Transcript refined - 0/2 lines changed",
           notice,
         ]);
         expect(mockSpinner.warn).not.toHaveBeenCalled();

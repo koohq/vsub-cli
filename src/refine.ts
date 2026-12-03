@@ -147,7 +147,10 @@ export async function refineSourceEntries(
   const cachedEntries = findCachedRefinement(cacheParams);
   if (cachedEntries) {
     const changedLines = countChangedLines(params.sourceEntries, cachedEntries);
-    params.spinner.succeed(
+    showSpinnerNotice(
+      params.spinner,
+      params.verbose,
+      "succeed",
       `${params.prefix}${messages.refined(changedLines, params.sourceEntries.length, true)}`,
     );
     return {
@@ -196,7 +199,10 @@ export async function refineSourceEntries(
   }
 
   const changedLines = countChangedLines(params.sourceEntries, refined.entries);
-  params.spinner.succeed(
+  showSpinnerNotice(
+    params.spinner,
+    params.verbose,
+    "succeed",
     `${params.prefix}${messages.refined(changedLines, params.sourceEntries.length, false)}`,
   );
 
