@@ -47,7 +47,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm build` regenerates `src/licenses.data.ts` from the installed dependencies in `node_modules`. After adding or updating dependencies, run `pnpm build` and commit the resulting change to `src/licenses.data.ts` together with the dependency update.
+`src/licenses.data.ts` is an ignored generated file. `pnpm install` (via `prepare`, whenever it actually installs dependencies) and `pnpm build` generate it from `node_modules`. If the file is missing, run `pnpm run prepare` (an up-to-date `pnpm install` skips lifecycle scripts).
 
 ---
 

@@ -231,7 +231,15 @@ export function generateLicenseFiles(rootDir = ROOT_DIR): void {
   console.log(`✔ Generated ${txtPath} and ${dataTsPath}`);
 }
 
+export function runLicensesCli(args: string[], rootDir = ROOT_DIR): void {
+  if (args.includes("--data-only")) {
+    writeLicensesDataModule(rootDir);
+  } else {
+    generateLicenseFiles(rootDir);
+  }
+}
+
 // Run CLI when invoked directly
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  generateLicenseFiles();
+  runLicensesCli(process.argv.slice(2));
 }

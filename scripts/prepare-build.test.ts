@@ -2,7 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateLicenseFiles, writeLicensesDataModule } from "./generate-licenses.js";
+import {
+  generateLicenseFiles,
+  runLicensesCli,
+  writeLicensesDataModule,
+} from "./generate-licenses.js";
 import { prepareBuild } from "./prepare-build.js";
 
 let rootDir: string;
@@ -31,6 +35,24 @@ function setupProject(): void {
   writeFile("node_modules/dummy-dep/LICENSE", "Dummy license text");
   fs.mkdirSync(path.join(rootDir, "src"), { recursive: true });
 }
+
+describe("license generation during prepare", () => {
+  it("writes only the license data module in data-only mode", () => {
+    setupProject();
+    runQuietly(() => runLicensesCli(["--data-only"], rootDir));
+    const data = readData();
+    expect(data).toContain("Dummy license text");
+    expect(fs.existsSync(path.join(rootDir, "dist"))).toBe(false);
+    writeLicensesDataModule(rootDir);
+    expect(readData()).toBe(data);
+  });
+
+  it("runs the data-only entry point from the prepare script", () => {
+    setupProject();
+    const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
+    expect(pkg.scripts.prepare).toBe("node scripts/generate-licenses.ts --data-only");
+  });
+});
 
 function readData(): string {
   return fs.readFileSync(path.join(rootDir, "src", "licenses.data.ts"), "utf-8");

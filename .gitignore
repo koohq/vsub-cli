@@ -208,3 +208,6 @@ docs/
 
 # Test Fixtures & Outputs
 fixtures/
+
+# Generated license data
+/src/licenses.data.ts
