@@ -411,6 +411,8 @@ vsub video.mp4 -t ja,en,zh --embed
 vsub embed video.mp4 video.ja.srt video.en.srt -o video.subbed.mp4
 ```
 
+Original subtitle tracks follow the new tracks, and MKV output also preserves attached fonts. If FFmpeg cannot preserve the original tracks and attachments in the output container, vsub warns and embeds only the new tracks.
+
 ### 7. Smart Subtitle Reflow & Sliding Window Context
 Control how long speech segments are split and how context is preserved across translation chunks:
 ```bash

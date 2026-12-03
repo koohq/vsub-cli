@@ -629,6 +629,7 @@ export interface EmbedSubtitlesOptions {
   ffmpegPath?: string | undefined;
   verbose?: boolean | undefined;
   lang?: string | undefined;
+  warn?: ((message: string) => void) | undefined;
 }
 
 /**
@@ -713,26 +714,31 @@ export async function embedSubtitlesToVideo(
     fs.mkdirSync(outDir, { recursive: true });
   }
 
-  const outExt = path.extname(resolvedOutput);
+  const outExt = path.extname(resolvedOutput).toLowerCase();
   const subtitleCodec = resolveSubtitleCodec(outExt, options?.lang);
 
-  const ffmpegArgs: string[] = ["-i", resolvedVideo];
+  const inputAndMaps: string[] = ["-i", resolvedVideo];
 
   // Add each subtitle file as an input
   for (const sub of subtitles) {
-    ffmpegArgs.push("-i", path.resolve(sub.path));
+    inputAndMaps.push("-i", path.resolve(sub.path));
   }
 
   // Map video and optional audio streams from primary input
-  ffmpegArgs.push("-map", "0:v", "-map", "0:a?");
+  inputAndMaps.push("-map", "0:v", "-map", "0:a?");
 
   // Map each subtitle stream (input 1, 2, ...)
   for (let i = 0; i < subtitles.length; i++) {
-    ffmpegArgs.push("-map", `${i + 1}:s`);
+    inputAndMaps.push("-map", `${i + 1}:s`);
   }
 
-  // Stream copy video and audio without re-encoding, and set subtitle codec
-  ffmpegArgs.push("-c:v", "copy", "-c:a", "copy", "-c:s", subtitleCodec);
+  const originalMaps = ["-map", "0:s?"];
+  if (outExt === ".mkv") originalMaps.push("-map", "0:t?");
+  const inExt = path.extname(resolvedVideo).toLowerCase();
+  const originalCodec = CONTAINER_SUBTITLE_CODECS[inExt] === subtitleCodec ? "copy" : subtitleCodec;
+  const avCodecs = ["-c:v", "copy", "-c:a", "copy"];
+  const newTrackCodecs = subtitles.flatMap((_, i) => [`-c:s:${i}`, subtitleCodec]);
+  const outputArgs: string[] = [];
 
   // Set language and title metadata for each subtitle stream
   for (let i = 0; i < subtitles.length; i++) {
@@ -742,29 +748,57 @@ export async function embedSubtitlesToVideo(
     }
     if (sub.language) {
       const iso6392 = toIso6392(sub.language);
-      ffmpegArgs.push(`-metadata:s:s:${i}`, `language=${iso6392}`);
+      outputArgs.push(`-metadata:s:s:${i}`, `language=${iso6392}`);
     }
     const title = sub.title || (sub.language ? getLanguageDisplayName(sub.language) : undefined);
     if (title) {
-      ffmpegArgs.push(`-metadata:s:s:${i}`, `title=${title}`);
+      outputArgs.push(`-metadata:s:s:${i}`, `title=${title}`);
     }
   }
 
-  ffmpegArgs.push("-y", resolvedOutput);
+  outputArgs.push("-y", resolvedOutput);
+  const ffmpegArgs = [
+    ...inputAndMaps,
+    ...originalMaps,
+    ...avCodecs,
+    "-c:s",
+    originalCodec,
+    ...newTrackCodecs,
+    ...outputArgs,
+  ];
 
   if (verbose) {
     console.error(`[ffmpeg] Embedding soft subtitles: ${ffmpegPath} ${ffmpegArgs.join(" ")}`);
   }
 
+  let retried = false;
   try {
     await execa(ffmpegPath, ffmpegArgs);
   } catch (error) {
-    const errMessage = error instanceof Error ? error.message : String(error);
-    throw new Error(m.embedFailed(errMessage));
+    const retryArgs = [...inputAndMaps, ...avCodecs, "-c:s", subtitleCodec, ...outputArgs];
+    if (verbose) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error(`[ffmpeg] Embedding with the original subtitle tracks failed: ${detail}`);
+      console.error(
+        `[ffmpeg] Retrying without the original subtitle tracks: ${ffmpegPath} ${retryArgs.join(" ")}`,
+      );
+    }
+    try {
+      await execa(ffmpegPath, retryArgs);
+      retried = true;
+    } catch (retryError) {
+      const detail = retryError instanceof Error ? retryError.message : String(retryError);
+      throw new Error(m.embedFailed(detail));
+    }
   }
 
   if (!fs.existsSync(resolvedOutput)) {
     throw new Error(m.embedNoOutput(resolvedOutput));
+  }
+
+  if (retried) {
+    const warn = options?.warn ?? console.error;
+    warn(m.embedOriginalTracksWarning(path.basename(resolvedVideo), path.basename(resolvedOutput)));
   }
 
   return resolvedOutput;

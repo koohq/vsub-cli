@@ -1007,6 +1007,7 @@ export async function processMediaPipeline(
               ffmpegPath: rawConfig.ffmpegPath,
               verbose,
               lang,
+              warn: (message) => showSpinnerNotice(spinner, verbose, "warn", `${prefix}${message}`),
             });
 
             outputFiles.push(embeddedVideoPath);

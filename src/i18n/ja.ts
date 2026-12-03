@@ -268,6 +268,8 @@ export const ja: typeof en = {
       `動画ファイル以外の形式には字幕トラックを埋め込めません: ${name}（対応する動画の形式: ${supported}）`,
     embedNoSubtitles: "動画に埋め込む字幕トラックが 1 つ以上必要です。",
     embedFailed: (detail: string) => `FFmpeg で動画に字幕トラックを埋め込めませんでした: ${detail}`,
+    embedOriginalTracksWarning: (video: string, output: string) =>
+      `元の動画「${video}」の字幕トラックを「${output}」に残せなかったため、新しい字幕トラックだけを埋め込みました。`,
     embedNoOutput: (path: string) =>
       `字幕トラックを埋め込めませんでした: 出力ファイルが作られませんでした（${path}）`,
   },

@@ -620,6 +620,9 @@ describe("ffmpeg.ts", () => {
 
       it.each(["ja", "en"])("preserves external failure details (%s)", async (lang) => {
         const detail = "test codec failed: invalid stream\nraw detail";
+        if (mode === "embed") {
+          mockExeca.mockRejectedValueOnce(new Error("initial embedding failed"));
+        }
         mockExeca.mockRejectedValueOnce(new Error(detail));
         const prefix =
           lang === "en"
@@ -966,6 +969,170 @@ describe("ffmpeg.ts", () => {
       expect(args).toContain("title=English Subtitles");
 
       expect(result).toContain("out.mp4");
+    });
+
+    describe("preserving original subtitles", () => {
+      const tracks = [
+        { path: "sub.ja.srt", language: "ja" },
+        { path: "sub.en.srt", language: "en" },
+      ];
+
+      beforeEach(() => {
+        mockExeca.mockReset();
+        vi.spyOn(fs, "existsSync").mockReturnValue(true);
+      });
+
+      afterEach(() => {
+        mockExeca.mockReset();
+        vi.restoreAllMocks();
+      });
+
+      it.each([
+        { input: "video.mp4", output: "out.mp4", originalCodec: "copy", codec: "mov_text" },
+        { input: "video.mkv", output: "out.mkv", originalCodec: "copy", codec: "srt" },
+        { input: "video.mkv", output: "out.mp4", originalCodec: "mov_text", codec: "mov_text" },
+        { input: "video.MOV", output: "out.m4v", originalCodec: "copy", codec: "mov_text" },
+        { input: "video.avi", output: "out.mp4", originalCodec: "mov_text", codec: "mov_text" },
+      ])("preserves original streams from $input to $output", async (test) => {
+        const { input, output, originalCodec, codec } = test;
+        const warn = vi.fn();
+        mockExeca.mockResolvedValueOnce({ stdout: "" });
+        await embedSubtitlesToVideo(input, tracks, output, { warn });
+
+        expect(mockExeca).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+        const [, args] = mockExeca.mock.calls[0] as [string, string[]];
+        const maps = ["-map", "0:v", "-map", "0:a?", "-map", "1:s", "-map", "2:s", "-map", "0:s?"];
+        if (output.endsWith(".mkv")) maps.push("-map", "0:t?");
+        expect(args.slice(args.indexOf("-map"))).toEqual([
+          ...maps,
+          "-c:v",
+          "copy",
+          "-c:a",
+          "copy",
+          "-c:s",
+          originalCodec,
+          "-c:s:0",
+          codec,
+          "-c:s:1",
+          codec,
+          "-metadata:s:s:0",
+          "language=jpn",
+          "-metadata:s:s:0",
+          "title=Japanese",
+          "-metadata:s:s:1",
+          "language=eng",
+          "-metadata:s:s:1",
+          "title=English",
+          "-y",
+          path.resolve(output),
+        ]);
+      });
+
+      it.each([
+        {
+          lang: "en",
+          verbose: false,
+          callback: false,
+          warning:
+            "Could not keep the original subtitle tracks of video.mkv in out.mkv; embedded only the new subtitle tracks.",
+        },
+        {
+          lang: "en",
+          verbose: true,
+          callback: true,
+          warning:
+            "Could not keep the original subtitle tracks of video.mkv in out.mkv; embedded only the new subtitle tracks.",
+        },
+        {
+          lang: "ja",
+          verbose: false,
+          callback: true,
+          warning:
+            "元の動画「video.mkv」の字幕トラックを「out.mkv」に残せなかったため、新しい字幕トラックだけを埋め込みました。",
+        },
+      ])(
+        "retries and warns in $lang (verbose: $verbose, callback: $callback)",
+        async ({ lang, verbose, callback, warning }) => {
+          const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+          const warn = vi.fn();
+          const input = path.join("input", "video.mkv");
+          const output = path.join("output", "out.mkv");
+          mockExeca
+            .mockRejectedValueOnce(new Error("first failure"))
+            .mockResolvedValueOnce({ stdout: "" });
+
+          await expect(
+            embedSubtitlesToVideo(input, tracks, output, {
+              lang,
+              verbose,
+              warn: callback ? warn : undefined,
+            }),
+          ).resolves.toBe(path.resolve(output));
+
+          expect(mockExeca).toHaveBeenCalledTimes(2);
+          const retryArgs = [
+            "-i",
+            path.resolve(input),
+            "-i",
+            path.resolve("sub.ja.srt"),
+            "-i",
+            path.resolve("sub.en.srt"),
+            "-map",
+            "0:v",
+            "-map",
+            "0:a?",
+            "-map",
+            "1:s",
+            "-map",
+            "2:s",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "copy",
+            "-c:s",
+            "srt",
+            "-metadata:s:s:0",
+            "language=jpn",
+            "-metadata:s:s:0",
+            "title=Japanese",
+            "-metadata:s:s:1",
+            "language=eng",
+            "-metadata:s:s:1",
+            "title=English",
+            "-y",
+            path.resolve(output),
+          ];
+          expect(mockExeca).toHaveBeenNthCalledWith(2, "ffmpeg", retryArgs);
+          expect(warn.mock.calls).toEqual(callback ? [[warning]] : []);
+          const [, initialArgs] = mockExeca.mock.calls[0] as [string, string[]];
+          expect(stderr.mock.calls).toEqual(
+            verbose
+              ? [
+                  [`[ffmpeg] Embedding soft subtitles: ffmpeg ${initialArgs.join(" ")}`],
+                  ["[ffmpeg] Embedding with the original subtitle tracks failed: first failure"],
+                  [
+                    `[ffmpeg] Retrying without the original subtitle tracks: ffmpeg ${retryArgs.join(" ")}`,
+                  ],
+                ]
+              : callback
+                ? []
+                : [[warning]],
+          );
+        },
+      );
+
+      it("reports the retry error without a warning when both attempts fail", async () => {
+        const warn = vi.fn();
+        mockExeca
+          .mockRejectedValueOnce(new Error("first failure"))
+          .mockRejectedValueOnce(new Error("retry failure"));
+        await expect(
+          embedSubtitlesToVideo("video.mkv", tracks, "out.mkv", { warn }),
+        ).rejects.toThrow("Failed to embed subtitles into video with FFmpeg: retry failure");
+        expect(mockExeca).toHaveBeenCalledTimes(2);
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
   });
 });

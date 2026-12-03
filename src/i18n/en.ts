@@ -261,6 +261,8 @@ export const en = {
       `Cannot embed subtitles into a non-video file: ${name} (supported video formats: ${supported})`,
     embedNoSubtitles: "At least one subtitle track is required to embed into video",
     embedFailed: (detail: string) => `Failed to embed subtitles into video with FFmpeg: ${detail}`,
+    embedOriginalTracksWarning: (video: string, output: string) =>
+      `Could not keep the original subtitle tracks of ${video} in ${output}; embedded only the new subtitle tracks.`,
     embedNoOutput: (path: string) =>
       `Failed to embed subtitles: Output file was not created at ${path}`,
   },

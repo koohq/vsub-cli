@@ -2405,6 +2405,29 @@ describe("pipeline.ts", () => {
       });
     };
 
+    it.each([false, true])(
+      "reports the prefixed embed fallback warning (verbose: %s)",
+      async (verbose) => {
+        const spinner = ui.createSpinner("", { isSilent: true });
+        const warn = vi.spyOn(spinner, "warn");
+        vi.spyOn(ui, "createSpinner").mockReturnValue(spinner);
+        const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+        const message = "Only the new subtitle tracks were embedded.";
+        const prefixed = `[2/3] ${message}`;
+        vi.mocked(embedSubtitlesToVideo).mockImplementationOnce(
+          async (_video, _tracks, output, options) => {
+            options?.warn?.(message);
+            fs.writeFileSync(output, "dummy video output");
+            return output;
+          },
+        );
+        await runEmbed("sample.mp4", { verbose, logPrefix: "[2/3]" });
+        const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
+        expect(lines.filter((line) => line.includes(message))).toEqual(verbose ? [prefixed] : []);
+        expect(warn.mock.calls).toEqual(verbose ? [] : [[prefixed]]);
+      },
+    );
+
     it.each([
       { media: "sample.avi", output: undefined, expectedFile: "sample.embedded.avi" },
       { media: "sample.ts", output: undefined, expectedFile: "sample.embedded.ts" },

@@ -1531,6 +1531,7 @@ export function createProgram(): Command {
             ffmpegPath: rawConfig.ffmpegPath,
             verbose,
             lang,
+            warn: (message) => showSpinnerNotice(spinner, verbose, "warn", message),
           });
           spinner.succeed(em.stepSaved(path.basename(resolvedOutputPath)));
 

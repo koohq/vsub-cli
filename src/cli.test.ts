@@ -358,6 +358,29 @@ describe("CLI integration harness", () => {
     }
   });
 
+  it.each([false, true])("reports the embed fallback warning (verbose: %s)", async (verbose) => {
+    const spinner = ui.createSpinner("", { isSilent: true });
+    const warn = vi.spyOn(spinner, "warn");
+    const create = vi.spyOn(ui, "createSpinner").mockReturnValue(spinner);
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    const message = "Only the new subtitle tracks were embedded.";
+    vi.mocked(embedSubtitlesToVideo).mockImplementationOnce(
+      async (_video, _tracks, output, options) => {
+        options?.warn?.(message);
+        return output;
+      },
+    );
+    try {
+      await runCli("embed", dummyVideoPath, dummySrtPath, ...(verbose ? ["--verbose"] : []));
+      const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
+      expect(lines.filter((line) => line.includes(message))).toEqual(verbose ? [message] : []);
+      expect(warn.mock.calls).toEqual(verbose ? [] : [[message]]);
+    } finally {
+      stderr.mockRestore();
+      create.mockRestore();
+    }
+  });
+
   it("passes the configured display language to FFmpeg", async () => {
     vi.mocked(getConfig).mockReturnValueOnce({ ...mockConfig, lang: "ja" });
     await runCli("embed", dummyVideoPath, dummySrtPath);
