@@ -1,3 +1,4 @@
+import path from "node:path";
 import { getI18n, type SupportedLanguage } from "./i18n/index.js";
 import { type SrtEntry, stringifySrt } from "./srt.js";
 
@@ -237,6 +238,101 @@ export function formatChapters(
       return `WEBVTT\n\n${blocks.join("\n\n")}\n`;
     }
   }
+}
+
+function parseTxtChapterStarts(content: string, invalidLine: (line: number) => string) {
+  return content.split("\n").flatMap((line, index) => {
+    const trimmed = line.trim();
+    if (!trimmed) return [];
+    const match = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+(.+)$/.exec(trimmed);
+    const [, hours, minutes, seconds, title] = match ?? [];
+    if (!title || Number(seconds) >= 60 || (hours !== undefined && Number(minutes) >= 60)) {
+      throw new Error(invalidLine(index + 1));
+    }
+    return [{ seconds: timestampToSeconds(`${hours ?? "0"}:${minutes}:${seconds}`), title }];
+  });
+}
+
+function parseJsonChapterStarts(content: string, invalidJson: string) {
+  let data: unknown;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    throw new Error(invalidJson);
+  }
+  if (!Array.isArray(data)) throw new Error(invalidJson);
+  return data.map((item: unknown) => {
+    if (typeof item !== "object" || item === null || !("seconds" in item) || !("title" in item)) {
+      throw new Error(invalidJson);
+    }
+    const { seconds, title } = item;
+    if (
+      typeof seconds !== "number" ||
+      !Number.isFinite(seconds) ||
+      seconds < 0 ||
+      typeof title !== "string" ||
+      !title.trim()
+    ) {
+      throw new Error(invalidJson);
+    }
+    return { seconds, title };
+  });
+}
+
+function parseVttChapterStarts(content: string, invalidVtt: string) {
+  if (!/^WEBVTT(?:[ \t]|\r?\n|$)/.test(content)) throw new Error(invalidVtt);
+  return content.split(/\r?\n(?:[^\S\r\n]*\r?\n)+/).flatMap((block) => {
+    const lines = block.split(/\r?\n/);
+    const timingIndex = lines.findIndex((line) => line.includes("-->"));
+    if (timingIndex === -1) return [];
+
+    const timing = lines[timingIndex]?.trim() ?? "";
+    const match = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})\s*-->/.exec(timing);
+    const title = lines
+      .slice(timingIndex + 1)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(" ");
+    if (!match || !title) throw new Error(invalidVtt);
+    const [, hours = "0", minutes, seconds, milliseconds] = match;
+    const start =
+      timestampToSeconds(`${hours}:${minutes}:${seconds}`) + Number(milliseconds) / 1000;
+    if (!Number.isFinite(start)) throw new Error(invalidVtt);
+    return [{ seconds: start, title }];
+  });
+}
+
+/** Parses the contents of a chapter file for embedding in a video. */
+export function parseChaptersFile(filePath: string, content: string, lang?: string): ChapterItem[] {
+  const m = getI18n(lang).embed;
+  const file = path.basename(filePath);
+  const text = content.replace(/^\uFEFF/, "");
+  let starts: Array<Pick<ChapterItem, "seconds" | "title">>;
+  switch (path.extname(file).toLowerCase()) {
+    case ".txt":
+      starts = parseTxtChapterStarts(text, (line) => m.chaptersInvalidLine(file, line));
+      break;
+    case ".json":
+      starts = parseJsonChapterStarts(text, m.chaptersInvalidJson(file));
+      break;
+    case ".vtt":
+      starts = parseVttChapterStarts(text, m.chaptersInvalidVtt(file));
+      break;
+    default:
+      throw new Error(m.chaptersUnsupportedFormat(file));
+  }
+  if (!starts.length) throw new Error(m.chaptersEmpty(file));
+
+  let previousMs = -1;
+  return starts
+    .sort((a, b) => a.seconds - b.seconds)
+    .map(({ seconds, title }) => {
+      const timestamp = secondsToTimestamp(seconds);
+      const startMs = Math.round(seconds * 1000);
+      if (previousMs === startMs) throw new Error(m.chaptersDuplicateStart(file, timestamp));
+      previousMs = startMs;
+      return { timestamp, seconds, title };
+    });
 }
 
 /**

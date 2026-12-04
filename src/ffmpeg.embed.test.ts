@@ -345,4 +345,36 @@ describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
     },
     REAL_PROCESS_TEST_TIMEOUT_MS,
   );
+
+  it.each([
+    { output: "chapters.mp4", addSubtitle: false },
+    { output: "chapters.mkv", addSubtitle: false },
+    { output: "combined.mp4", addSubtitle: true },
+  ])(
+    "replaces long chapters in $output",
+    async ({ output, addSubtitle }) => {
+      if (!tempDir) throw new Error("Missing fixture directory");
+      const durationSeconds = Number((await probe(path.join(tempDir, "long.mp4"))).format.duration);
+      const items = [
+        { seconds: 0, timestamp: "00:00", title: "Introduction" },
+        { seconds: 30, timestamp: "00:30", title: "a=b;c#d\\e" },
+        { seconds: 125, timestamp: "02:05", title: "Finale" },
+      ];
+      const result = await embedAndProbe(
+        "long.mp4",
+        output,
+        { chapters: { items, durationSeconds } },
+        addSubtitle,
+      );
+      expect(chapterTimes(result)).toEqual([
+        [0, 30_000, "Introduction"],
+        [30_000, 125_000, "a=b;c#d\\e"],
+        [125_000, Math.round(durationSeconds * 1000), "Finale"],
+      ]);
+      expect(subtitleStreams(result)).toHaveLength(addSubtitle ? 1 : 0);
+      expect(result.format.tags?.title).toBe("Long sample video");
+      if (output.endsWith(".mp4")) expect(result.streams).toContainEqual(quickTimeChapterTrack);
+    },
+    REAL_PROCESS_TEST_TIMEOUT_MS,
+  );
 });

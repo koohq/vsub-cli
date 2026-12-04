@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkExistingFiles,
+  confirmChapterReplacement,
   createBackup,
   ensureWritableTargets,
   promptOverwriteConfirmation,
@@ -24,6 +26,53 @@ describe("safety.ts", () => {
       // ignore
     }
     vi.restoreAllMocks();
+  });
+
+  describe("confirmChapterReplacement", () => {
+    it.each([
+      [" y ", true],
+      ["YES", true],
+      ["n", false],
+      ["", false],
+    ] as const)("handles interactive answer %j", async (answer, confirmed) => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const promptFn = vi.fn().mockResolvedValue(answer);
+      await expect(
+        confirmChapterReplacement("video.mp4", 3, 2, { isInteractive: true, promptFn, lang: "en" }),
+      ).resolves.toBe(confirmed);
+      expect(stripVTControlCharacters(String(log.mock.calls[0]?.[0]))).toContain(
+        '"video.mp4" already has 3 chapter(s).',
+      );
+      expect(promptFn).toHaveBeenCalledWith(
+        "Replace them with the 2 new chapter(s) in the output? (y/N): ",
+      );
+    });
+
+    it.each([
+      { existing: 0, replace: false },
+      { existing: 3, replace: true },
+    ])(
+      "skips confirmation with $existing existing chapters and replace=$replace",
+      async ({ existing, replace }) => {
+        const promptFn = vi.fn();
+        await expect(
+          confirmChapterReplacement("video.mp4", existing, 2, {
+            isInteractive: true,
+            promptFn,
+            replace,
+          }),
+        ).resolves.toBe(true);
+        expect(promptFn).not.toHaveBeenCalled();
+      },
+    );
+
+    it("requires explicit replacement without a terminal", async () => {
+      await expect(async () =>
+        confirmChapterReplacement("video.mp4", 3, 2, { isInteractive: false, lang: "ja" }),
+      ).rejects.toThrow(
+        "対話できない環境で置き換えるには、--replace-chapters を指定してください。",
+      );
+    });
   });
 
   describe("checkExistingFiles", () => {

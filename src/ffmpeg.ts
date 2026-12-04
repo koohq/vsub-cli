@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execa } from "execa";
+import type { ChapterItem } from "./formatter.js";
 import { getI18n } from "./i18n/index.js";
 import { getLanguageDisplayName, toIso6392 } from "./languages.js";
 import type { TranscriberLimits } from "./transcribe/transcriber.js";
@@ -29,6 +30,40 @@ export function resolveFfprobePath(ffmpegPath: string): string {
     return probeName;
   }
   return ffmpegPath.slice(0, ffmpegPath.length - parsed.base.length) + probeName;
+}
+
+/** Reads the video's duration and chapter count in a single ffprobe call. */
+export async function probeVideoChapters(videoPath: string, ffmpegPath: string, lang?: string) {
+  try {
+    const { stdout } = await execa(resolveFfprobePath(ffmpegPath), [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-show_chapters",
+      "-of",
+      "json",
+      videoPath,
+    ]);
+    const result = JSON.parse(stdout) as {
+      format?: { duration?: unknown };
+      chapters?: unknown;
+    } | null;
+    const duration = result?.format?.duration;
+    const durationSeconds =
+      typeof duration === "string" || typeof duration === "number" ? Number(duration) : NaN;
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+      throw new Error("format.duration must be a positive finite number");
+    }
+    const chapterList = result?.chapters;
+    if (chapterList !== undefined && !Array.isArray(chapterList)) {
+      throw new Error("chapters must be an array");
+    }
+    return { durationSeconds, chapterCount: chapterList?.length ?? 0 };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(getI18n(lang).embed.chaptersProbeFailed(path.basename(videoPath), detail));
+  }
 }
 
 /**
@@ -625,11 +660,34 @@ export interface SubtitleTrackInput {
   title?: string | undefined;
 }
 
+interface EmbedChapters {
+  items: ChapterItem[];
+  durationSeconds: number;
+}
+
 export interface EmbedSubtitlesOptions {
   ffmpegPath?: string | undefined;
   verbose?: boolean | undefined;
   lang?: string | undefined;
   warn?: ((message: string) => void) | undefined;
+  chapters?: EmbedChapters | undefined;
+}
+
+/** Serializes chapter times and titles for the FFmpeg metadata demuxer. */
+export function buildChaptersFfmetadata({ items, durationSeconds }: EmbedChapters): string {
+  const lines = [";FFMETADATA1"];
+  for (const [index, chapter] of items.entries()) {
+    const end = items[index + 1]?.seconds ?? durationSeconds;
+    const title = chapter.title.replace(/[\\=;#\n]/g, "\\$&");
+    lines.push(
+      "[CHAPTER]",
+      "TIMEBASE=1/1000",
+      `START=${Math.round(chapter.seconds * 1000)}`,
+      `END=${Math.round(end * 1000)}`,
+      `title=${title}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 /**
@@ -673,8 +731,7 @@ export function resolveSubtitleCodec(extOrPath: string, lang?: string | undefine
 }
 
 /**
- * Embeds one or more subtitle tracks into a video container using fast FFmpeg stream copy (-c:v copy -c:a copy).
- * Creates soft subtitles that can be toggled on/off and switched by language in video players.
+ * Embeds soft subtitle tracks or chapters into a video container using FFmpeg stream copy.
  */
 export async function embedSubtitlesToVideo(
   videoPath: string,
@@ -685,6 +742,7 @@ export async function embedSubtitlesToVideo(
   const ffmpegPath = options?.ffmpegPath ?? "ffmpeg";
   const verbose = Boolean(options?.verbose);
   const m = getI18n(options?.lang).ffmpeg;
+  const chapters = options?.chapters?.items.length ? options.chapters : undefined;
 
   const resolvedVideo = path.resolve(videoPath);
   const resolvedOutput = path.resolve(outputPath);
@@ -697,7 +755,7 @@ export async function embedSubtitlesToVideo(
       m.embedNotVideo(path.basename(videoPath), Array.from(SUPPORTED_VIDEO_EXTENSIONS).join(", ")),
     );
   }
-  if (!subtitles || subtitles.length === 0) {
+  if (!subtitles?.length && !chapters) {
     throw new Error(m.embedNoSubtitles);
   }
 
@@ -717,19 +775,19 @@ export async function embedSubtitlesToVideo(
   const outExt = path.extname(resolvedOutput).toLowerCase();
   const subtitleCodec = resolveSubtitleCodec(outExt, options?.lang);
 
-  const inputAndMaps: string[] = ["-i", resolvedVideo];
+  const inputs: string[] = ["-i", resolvedVideo];
 
   // Add each subtitle file as an input
   for (const sub of subtitles) {
-    inputAndMaps.push("-i", path.resolve(sub.path));
+    inputs.push("-i", path.resolve(sub.path));
   }
 
   // Map video and optional audio streams from primary input
-  inputAndMaps.push("-map", "0:v", "-map", "0:a?");
+  const maps = ["-map", "0:v", "-map", "0:a?"];
 
   // Map each subtitle stream (input 1, 2, ...)
   for (let i = 0; i < subtitles.length; i++) {
-    inputAndMaps.push("-map", `${i + 1}:s`);
+    maps.push("-map", `${i + 1}:s`);
   }
 
   const originalMaps = ["-map", "0:s?"];
@@ -758,39 +816,50 @@ export async function embedSubtitlesToVideo(
   }
 
   outputArgs.push("-y", resolvedOutput);
-  const ffmpegArgs = [
-    ...inputAndMaps,
-    ...originalMaps,
-    ...avCodecs,
-    "-c:s",
-    originalCodec,
-    ...newTrackCodecs,
-    ...outputArgs,
-  ];
-
-  if (verbose) {
-    console.error(`[ffmpeg] Embedding soft subtitles: ${ffmpegPath} ${ffmpegArgs.join(" ")}`);
-  }
-
   let retried = false;
+  let metadataDir: string | undefined;
   try {
-    await execa(ffmpegPath, ffmpegArgs);
-  } catch (error) {
-    const retryArgs = [...inputAndMaps, ...avCodecs, "-c:s", subtitleCodec, ...outputArgs];
+    if (chapters) {
+      metadataDir = fs.mkdtempSync(path.join(os.tmpdir(), "vsub-chapters-"));
+      const metadataPath = path.join(metadataDir, "chapters.ffmeta");
+      fs.writeFileSync(metadataPath, buildChaptersFfmetadata(chapters), "utf8");
+      inputs.push("-i", metadataPath);
+      maps.push("-map_chapters", String(subtitles.length + 1));
+    }
+    const ffmpegArgs = [
+      ...inputs,
+      ...maps,
+      ...originalMaps,
+      ...avCodecs,
+      "-c:s",
+      originalCodec,
+      ...newTrackCodecs,
+      ...outputArgs,
+    ];
     if (verbose) {
-      const detail = error instanceof Error ? error.message : String(error);
-      console.error(`[ffmpeg] Embedding with the original subtitle tracks failed: ${detail}`);
-      console.error(
-        `[ffmpeg] Retrying without the original subtitle tracks: ${ffmpegPath} ${retryArgs.join(" ")}`,
-      );
+      console.error(`[ffmpeg] Embedding soft subtitles: ${ffmpegPath} ${ffmpegArgs.join(" ")}`);
     }
     try {
-      await execa(ffmpegPath, retryArgs);
-      retried = true;
-    } catch (retryError) {
-      const detail = retryError instanceof Error ? retryError.message : String(retryError);
-      throw new Error(m.embedFailed(detail));
+      await execa(ffmpegPath, ffmpegArgs);
+    } catch (error) {
+      const retryArgs = [...inputs, ...maps, ...avCodecs, "-c:s", subtitleCodec, ...outputArgs];
+      if (verbose) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(`[ffmpeg] Embedding with the original subtitle tracks failed: ${detail}`);
+        console.error(
+          `[ffmpeg] Retrying without the original subtitle tracks: ${ffmpegPath} ${retryArgs.join(" ")}`,
+        );
+      }
+      try {
+        await execa(ffmpegPath, retryArgs);
+        retried = true;
+      } catch (retryError) {
+        const detail = retryError instanceof Error ? retryError.message : String(retryError);
+        throw new Error(m.embedFailed(detail));
+      }
     }
+  } finally {
+    if (metadataDir) fs.rmSync(metadataDir, { recursive: true, force: true });
   }
 
   if (!fs.existsSync(resolvedOutput)) {

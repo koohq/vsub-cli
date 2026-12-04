@@ -329,7 +329,7 @@ Commands:
   batch <targets...>            複数のメディアファイルをまとめて処理する (フォルダ、複数のファイル、glob パターン)
   translate <subtitle-file>     既存の字幕ファイル (.srt) を Gemini または OpenRouter で直接翻訳する
   burn <video-file> <sub-file>  既存の字幕ファイル (.srt) を FFmpeg で動画に焼き込む (ハードサブ)
-  embed <video> <sub-files...>  1 つ以上の字幕ファイル (.srt) を、FFmpeg のストリームコピーで字幕トラックとして動画に埋め込む
+  embed <video> [sub-files...]  字幕ファイル (.srt) を字幕トラックとして、または章を、FFmpeg のストリームコピーで動画に埋め込む
   chapters <file>               メディアまたは字幕ファイルから、Gemini または OpenRouter で動画のチャプター (目次) を作る
   summarize <file>              メディアまたは字幕ファイルから、Gemini または OpenRouter で構造化した要約と主な話題を作る
   init                          文字起こしと文章の生成の提供元を選び、API キー・FFmpeg・各種設定を確かめる対話式のウィザード
@@ -414,6 +414,12 @@ vsub embed video.mp4 video.ja.srt video.en.srt -o video.subbed.mp4
 ```
 
 元の動画の字幕トラックは新しいトラックの後ろに残り、MKV 出力では添付フォントも残ります。出力先のコンテナに元の字幕や添付を残せない場合は、警告を表示して新しい字幕トラックだけを埋め込みます。
+
+```bash
+vsub embed video.mp4 video.ja.srt --chapters video.chapters.txt
+```
+
+`vsub chapters` が出力した `.txt`・`.json`・`.vtt` を使えます。章の題は埋め込む前に編集できます。各章は次の章の開始時刻まで、最後の章は動画の終わりまで続きます。元の動画に章があるときは、置き換えてよいかを確かめます（対話できない環境では `--replace-chapters` を指定します）。章だけを入れるときは、字幕ファイルを省略できます。
 
 ### 7. 長い字幕の自動分割と、翻訳での文脈の引き継ぎ
 長い発話をどう分けるか、翻訳のまとまりの間でどれだけ文脈を引き継ぐかを調整できます。
@@ -517,6 +523,8 @@ vsub summarize interview.srt -f txt # プレーンテキストで出力する
 
 `--glossary`（省略時は `VSUB_GLOSSARY` または `vsub config set --glossary` で保存した用語集）を出力の言語で読み、章の題と要約の名前・用語の書き方にも使います。Groq では認識のヒントにもなるので、メインのコマンドと同じ `--glossary` を付ければ文字起こしのキャッシュを使い回せます。
 章・要約に `--refine` を付けると、作成の前に文字起こしを直します（詳しくは [文字起こしの修正](#12-文字起こしの修正--refine)）。
+
+動画プレイヤーで章を表示するには、`vsub embed --chapters` で章を動画に埋め込みます。
 
 ### 10. 標準出力と UNIX パイプでの連携（`--stdout` / `-o -`）
 字幕・テキスト・チャプター・要約を、ファイルに書かずに `stdout` へ直接出力します（進み具合の表示と、`--verbose` のログは `stderr` に出るので、パイプに流れるデータは汚れません）。

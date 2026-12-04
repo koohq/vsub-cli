@@ -284,13 +284,43 @@ export const ja: typeof en = {
       `無効な字幕フォントサイズです: "${size}"。small, medium, large, または正の数値を指定してください。`,
   },
   embed: {
-    started: (video: string, count: number) =>
-      `vsub-cli embed - 字幕トラック埋め込み開始: ${video} (${count} トラック)`,
+    started: (video: string, subtitles: number, chapters: number) => {
+      const tracks = `${subtitles} トラック`;
+      const chapterCount = `章 ${chapters} 件`;
+      const counts = chapters ? (subtitles ? `${tracks}、${chapterCount}` : chapterCount) : tracks;
+      return `vsub-cli embed - ${subtitles ? "字幕トラック" : "章の"}埋め込み開始: ${video} (${counts})`;
+    },
     videoNotFound: (path: string) => `動画ファイルが見つかりません: ${path}`,
     notVideoFile: (name: string) =>
       `動画ファイル以外の形式には字幕トラックを埋め込めません: ${name}`,
     subtitleNotFound: (path: string) => `字幕ファイルが見つかりません: ${path}`,
-    noSubtitles: "動画に埋め込む字幕ファイルを1つ以上指定してください。",
+    noSubtitles: "動画に埋め込む字幕ファイルか、--chapters <ファイル> を指定してください。",
+    chaptersNotFound: (file: string) => `章のファイルが見つかりません: ${file}`,
+    chaptersUnsupportedFormat: (file: string) =>
+      `「${file}」から章を読めません。vsub chapters が書く .txt・.json・.vtt のファイルを指定してください。`,
+    chaptersInvalidLine: (file: string, line: number) =>
+      `「${file}」の ${line} 行目は章の行ではありません（「MM:SS 題」か「HH:MM:SS 題」の形にしてください）。`,
+    chaptersInvalidJson: (file: string) =>
+      `「${file}」は章の JSON ではありません（"seconds" と "title" を持つオブジェクトの配列にしてください）。`,
+    chaptersInvalidVtt: (file: string) =>
+      `「${file}」は WebVTT の章のファイルではありません（先頭が WEBVTT で、各キューに題が要ります）。`,
+    chaptersEmpty: (file: string) => `「${file}」に章がありません。`,
+    chaptersDuplicateStart: (file: string, time: string) =>
+      `「${file}」に、${time} から始まる章が 2 つ以上あります。`,
+    chaptersProbeFailed: (video: string, detail: string) =>
+      `「${video}」の長さと章を ffprobe で読めませんでした: ${detail}`,
+    chaptersBeyondDuration: (file: string, time: string, duration: string) =>
+      `「${file}」の ${time} の章が、動画の終わり（${duration}）以降から始まっています。`,
+    existingChaptersWarning: (video: string, count: number) =>
+      `「${video}」には、もう章が ${count} 件あります。`,
+    promptReplaceChapters: (count: number) =>
+      `出力では、新しい章（${count} 件）に置き換えますか？ (y/N): `,
+    replaceChaptersAborted:
+      "⚠️  処理を中止しました（--replace-chapters を付けると、元の章を置き換えます）",
+    replaceChaptersRequired: (video: string, count: number) =>
+      `「${video}」には、もう章が ${count} 件あります。対話できない環境で置き換えるには、--replace-chapters を指定してください。`,
+    replaceChaptersWithoutChapters:
+      "--replace-chapters は --chapters <ファイル> と一緒に指定してください。",
     unsupportedContainer: (file: string, ext: string, supported: string) =>
       `「${file}」には字幕トラックを埋め込めません。${ext || "（拡張子なし）"} のコンテナはソフトサブに対応していません（対応: ${supported}）。対応するコンテナの出力先を指定してください（例: -o <名前>.mkv）。`,
     stepEmbedding: "FFmpeg ストリームコピーで字幕トラックを埋め込み中...",

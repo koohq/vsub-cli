@@ -327,7 +327,7 @@ Commands:
   batch <targets...>            Process multiple media files in bulk (directories, multiple files, or glob patterns)
   translate <subtitle-file>     Directly translate an existing subtitle file (.srt) into target language(s) via Gemini or OpenRouter
   burn <video-file> <sub-file>  Burn an existing subtitle file (.srt) directly into a video file via FFmpeg (hardsub)
-  embed <video> <sub-files...>  Embed one or more subtitle files (.srt) as soft subtitle tracks into a video via FFmpeg stream copy
+  embed <video> [sub-files...]  Embed subtitle files (.srt) as soft subtitle tracks and/or chapters into a video via FFmpeg stream copy
   chapters <file>               Generate video chapters (table of contents) from media or subtitle files via Gemini or OpenRouter
   summarize <file>              Generate structured summary and key topic highlights from media or subtitle files via Gemini or OpenRouter
   init                          Interactive setup wizard to choose the transcription and text generation providers and verify API keys, FFmpeg, and preferences
@@ -412,6 +412,12 @@ vsub embed video.mp4 video.ja.srt video.en.srt -o video.subbed.mp4
 ```
 
 Original subtitle tracks follow the new tracks, and MKV output also preserves attached fonts. If FFmpeg cannot preserve the original tracks and attachments in the output container, vsub warns and embeds only the new tracks.
+
+```bash
+vsub embed video.mp4 video.ja.srt --chapters video.chapters.txt
+```
+
+Use a `.txt`, `.json`, or `.vtt` file from `vsub chapters`, and edit the titles before embedding if needed. Each chapter ends at the start of the next one, and the last chapter ends with the video. If the input video already has chapters, vsub asks before replacing them. Use `--replace-chapters` to confirm replacement in a non-interactive session, and omit subtitle files to embed chapters alone.
 
 ### 7. Smart Subtitle Reflow & Sliding Window Context
 Control how long speech segments are split and how context is preserved across translation chunks:
@@ -514,6 +520,8 @@ vsub summarize interview.srt -f txt # Output plain text summary
 
 `--glossary` (or, when omitted, `VSUB_GLOSSARY` or the glossary saved with `vsub config set --glossary`) also controls names and terms in chapter titles and summaries, using the output language's glossary entries. On Groq it also supplies recognition hints, so use the same `--glossary` as the main command to reuse its transcription cache.
 Use `--refine` with chapters or summaries to correct the transcript first (see [Transcript refinement](#12-transcript-refinement---refine)).
+
+Use `vsub embed --chapters` to make chapters available in video players.
 
 ### 10. Standard Output Streaming & UNIX Pipe Integration (`--stdout` / `-o -`)
 Stream subtitles, transcripts, chapters, or summaries directly to `stdout` without writing files to disk (progress spinners and `--verbose` logs are routed to `stderr` so piped data stays clean):

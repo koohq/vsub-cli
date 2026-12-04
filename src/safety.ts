@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline/promises";
 import pc from "picocolors";
 import { getI18n, type SupportedLanguage } from "./i18n/index.js";
@@ -77,24 +78,53 @@ export async function promptOverwriteConfirmation(
     console.log(`   - ${pc.cyan(f)}`);
   }
 
-  if (options?.promptFn) {
-    const answer = await options.promptFn(m.promptOverwrite);
-    const normalized = answer.trim().toLowerCase();
-    return normalized === "y" || normalized === "yes";
-  }
+  return promptConfirmation(m.promptOverwrite, options?.promptFn);
+}
 
+async function promptConfirmation(
+  question: string,
+  promptFn?: EnsureWritableOptions["promptFn"],
+): Promise<boolean> {
+  const answer = promptFn ? await promptFn(question) : await askInTerminal(question);
+  const normalized = answer.trim().toLowerCase();
+  return normalized === "y" || normalized === "yes";
+}
+
+async function askInTerminal(question: string): Promise<string> {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
 
   try {
-    const answer = await rl.question(pc.bold(m.promptOverwrite));
-    const normalized = answer.trim().toLowerCase();
-    return normalized === "y" || normalized === "yes";
+    return await rl.question(pc.bold(question));
   } finally {
     rl.close();
   }
+}
+
+function hasInteractiveTerminal(): boolean {
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+
+export async function confirmChapterReplacement(
+  videoPath: string,
+  existingCount: number,
+  incomingCount: number,
+  options: Pick<EnsureWritableOptions, "isInteractive" | "promptFn" | "lang"> & {
+    replace?: boolean | undefined;
+  } = {},
+): Promise<boolean> {
+  if (existingCount === 0 || options.replace) return true;
+
+  const m = getI18n(options.lang).embed;
+  const video = path.basename(videoPath);
+  if (!(options.isInteractive ?? hasInteractiveTerminal())) {
+    throw new Error(m.replaceChaptersRequired(video, existingCount));
+  }
+
+  console.log(`\n⚠️  ${pc.yellow(m.existingChaptersWarning(video, existingCount))}`);
+  return promptConfirmation(m.promptReplaceChapters(incomingCount), options.promptFn);
 }
 
 /**
@@ -144,8 +174,7 @@ export async function ensureWritableTargets(
   }
 
   // Interactive mode
-  const isInteractive =
-    options.isInteractive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const isInteractive = options.isInteractive ?? hasInteractiveTerminal();
 
   if (isInteractive) {
     const confirmed = await promptOverwriteConfirmation(existingFiles, {

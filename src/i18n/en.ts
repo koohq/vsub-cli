@@ -278,12 +278,41 @@ export const en = {
       `Invalid subtitle font size "${size}". Must be small, medium, large, or a positive number.`,
   },
   embed: {
-    started: (video: string, count: number) =>
-      `vsub-cli embed - Soft subtitle embedding started: ${video} (${count} subtitle track(s))`,
+    started: (video: string, subtitles: number, chapters: number) => {
+      const tracks = `${subtitles} subtitle track(s)`;
+      const chapterCount = `${chapters} chapter(s)`;
+      const counts = chapters ? (subtitles ? `${tracks}, ${chapterCount}` : chapterCount) : tracks;
+      return `vsub-cli embed - ${subtitles ? "Soft subtitle" : "Chapter"} embedding started: ${video} (${counts})`;
+    },
     videoNotFound: (path: string) => `Video file not found: ${path}`,
     notVideoFile: (name: string) => `Cannot embed subtitles into non-video format: ${name}`,
     subtitleNotFound: (path: string) => `Subtitle file not found: ${path}`,
-    noSubtitles: "At least one subtitle file is required to embed into video.",
+    noSubtitles: "Specify at least one subtitle file or --chapters <file> to embed into the video.",
+    chaptersNotFound: (file: string) => `Chapters file not found: ${file}`,
+    chaptersUnsupportedFormat: (file: string) =>
+      `Cannot read chapters from "${file}": use a .txt, .json, or .vtt file written by vsub chapters.`,
+    chaptersInvalidLine: (file: string, line: number) =>
+      `Line ${line} of "${file}" is not a chapter line (expected "MM:SS Title" or "HH:MM:SS Title").`,
+    chaptersInvalidJson: (file: string) =>
+      `"${file}" is not a chapters JSON file (expected an array of objects with "seconds" and "title").`,
+    chaptersInvalidVtt: (file: string) =>
+      `"${file}" is not a WebVTT chapters file (it must start with WEBVTT, and each cue needs a title).`,
+    chaptersEmpty: (file: string) => `No chapters found in "${file}".`,
+    chaptersDuplicateStart: (file: string, time: string) =>
+      `"${file}" has more than one chapter starting at ${time}.`,
+    chaptersProbeFailed: (video: string, detail: string) =>
+      `Could not read the length and chapters of "${video}" with ffprobe: ${detail}`,
+    chaptersBeyondDuration: (file: string, time: string, duration: string) =>
+      `The chapter at ${time} in "${file}" starts at or after the end of the video (${duration}).`,
+    existingChaptersWarning: (video: string, count: number) =>
+      `"${video}" already has ${count} chapter(s).`,
+    promptReplaceChapters: (count: number) =>
+      `Replace them with the ${count} new chapter(s) in the output? (y/N): `,
+    replaceChaptersAborted:
+      "⚠️  Processing aborted. (Re-run with --replace-chapters to replace the original chapters)",
+    replaceChaptersRequired: (video: string, count: number) =>
+      `"${video}" already has ${count} chapter(s). Specify --replace-chapters to replace them in a non-interactive environment.`,
+    replaceChaptersWithoutChapters: "--replace-chapters requires --chapters <file>.",
     unsupportedContainer: (file: string, ext: string, supported: string) =>
       `Cannot embed subtitle tracks into "${file}": the ${ext || "(no extension)"} container does not support soft subtitles (supported: ${supported}). Specify an output file with a supported container, for example "-o <name>.mkv".`,
     stepEmbedding: "Embedding subtitle track(s) via FFmpeg stream copy...",

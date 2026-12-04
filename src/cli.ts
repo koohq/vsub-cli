@@ -22,10 +22,16 @@ import {
   listSoftSubtitleContainers,
   parseBurnFontSize,
   parseBurnPosition,
+  probeVideoChapters,
   type SubtitleTrackInput,
   supportsSoftSubtitles,
 } from "./ffmpeg.js";
-import { parseChaptersFormat, parseSummaryFormat } from "./formatter.js";
+import {
+  parseChaptersFile,
+  parseChaptersFormat,
+  parseSummaryFormat,
+  secondsToTimestamp,
+} from "./formatter.js";
 import { getI18n, normalizeLanguage } from "./i18n/index.js";
 import { runInitWizard } from "./init.js";
 import {
@@ -42,7 +48,7 @@ import {
   processMediaPipeline,
   processSummaryPipeline,
 } from "./pipeline.js";
-import { ensureWritableTargets } from "./safety.js";
+import { confirmChapterReplacement, ensureWritableTargets } from "./safety.js";
 import { parseSrt } from "./srt.js";
 import {
   LLM_PROVIDER_LABELS,
@@ -1409,10 +1415,21 @@ export function createProgram(): Command {
   program
     .command("embed")
     .description(
-      "Embed one or more subtitle files (.srt) as soft subtitle tracks into a video via FFmpeg stream copy",
+      "Embed subtitle files (.srt) as soft subtitle tracks and/or chapters into a video via FFmpeg stream copy",
     )
     .argument("<video-file>", "Input video file path (.mp4, .mkv, .mov, etc.)")
-    .argument("<subtitle-files...>", "One or more subtitle files to embed as tracks (.srt)")
+    .argument(
+      "[subtitle-files...]",
+      "Subtitle files to embed as tracks (.srt); optional with --chapters",
+    )
+    .option(
+      "--chapters <file>",
+      "Chapters file to embed (.txt, .json, or .vtt from vsub chapters); replaces the video's chapters in the output",
+    )
+    .option(
+      "--replace-chapters",
+      "Replace the video's existing chapters without asking (required in non-interactive environments)",
+    )
     .option("-o, --output <path>", "Output video file path (default: <video>.embedded.<ext>)")
     .option("-w, --overwrite", "Overwrite existing output files without confirmation prompt", false)
     .option("--backup", "Create backup (.bak) of existing output files before overwriting", false)
@@ -1429,6 +1446,8 @@ export function createProgram(): Command {
         cmd: Command,
       ) => {
         const options = readActionOptions<{
+          chapters?: string;
+          replaceChapters?: boolean;
           output?: string;
           overwrite?: boolean;
           backup?: boolean;
@@ -1454,7 +1473,7 @@ export function createProgram(): Command {
           if (!isVideoFile(resolvedVideoPath)) {
             throw new Error(em.notVideoFile(path.basename(resolvedVideoPath)));
           }
-          if (!subtitleFiles || subtitleFiles.length === 0) {
+          if (!subtitleFiles.length && options.chapters === undefined && !options.replaceChapters) {
             throw new Error(em.noSubtitles);
           }
 
@@ -1465,6 +1484,24 @@ export function createProgram(): Command {
               throw new Error(em.subtitleNotFound(resolvedSub));
             }
             resolvedSubtitlePaths.push(resolvedSub);
+          }
+
+          const chapterFile = options.chapters;
+          if (options.replaceChapters && chapterFile === undefined) {
+            throw new Error(em.replaceChaptersWithoutChapters);
+          }
+          let chapterInput:
+            | { file: string; items: ReturnType<typeof parseChaptersFile> }
+            | undefined;
+          if (chapterFile !== undefined) {
+            const file = path.basename(chapterFile);
+            let content: string;
+            try {
+              content = fs.readFileSync(path.resolve(chapterFile), "utf8");
+            } catch {
+              throw new Error(em.chaptersNotFound(file));
+            }
+            chapterInput = { file, items: parseChaptersFile(file, content, lang) };
           }
 
           await checkFfmpeg(rawConfig.ffmpegPath, lang);
@@ -1493,6 +1530,41 @@ export function createProgram(): Command {
             throw new Error(i18n.pipeline.outputPathConflict(path.basename(resolvedOutputPath)));
           }
 
+          let chapters:
+            | { items: ReturnType<typeof parseChaptersFile>; durationSeconds: number }
+            | undefined;
+          if (chapterInput) {
+            const { file, items } = chapterInput;
+            const { durationSeconds, chapterCount } = await probeVideoChapters(
+              resolvedVideoPath,
+              rawConfig.ffmpegPath,
+              lang,
+            );
+            const durationMs = Math.round(durationSeconds * 1000);
+            const outOfRange = items.find(
+              ({ seconds }) => Math.round(seconds * 1000) >= durationMs,
+            );
+            if (outOfRange) {
+              throw new Error(
+                em.chaptersBeyondDuration(
+                  file,
+                  outOfRange.timestamp,
+                  secondsToTimestamp(durationSeconds),
+                ),
+              );
+            }
+            if (
+              !(await confirmChapterReplacement(resolvedVideoPath, chapterCount, items.length, {
+                lang: normalizeLanguage(lang),
+                replace: options.replaceChapters,
+              }))
+            ) {
+              console.log(em.replaceChaptersAborted);
+              return;
+            }
+            chapters = { items, durationSeconds };
+          }
+
           // Pre-check output video file safety
           const safetyCheck = await ensureWritableTargets([resolvedOutputPath], {
             overwrite: options.overwrite,
@@ -1514,7 +1586,7 @@ export function createProgram(): Command {
           }
 
           console.log(
-            `\n🎬 ${pc.bold(em.started(pc.cyan(path.basename(resolvedVideoPath)), resolvedSubtitlePaths.length))}`,
+            `\n🎬 ${pc.bold(em.started(pc.cyan(path.basename(resolvedVideoPath)), resolvedSubtitlePaths.length, chapters?.items.length ?? 0))}`,
           );
 
           const tracks: SubtitleTrackInput[] = resolvedSubtitlePaths.map((subPath) => {
@@ -1532,6 +1604,7 @@ export function createProgram(): Command {
             verbose,
             lang,
             warn: (message) => showSpinnerNotice(spinner, verbose, "warn", message),
+            ...(chapters && { chapters }),
           });
           spinner.succeed(em.stepSaved(path.basename(resolvedOutputPath)));
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildChaptersFfmetadata,
   buildSubtitlesFilter,
   burnSubtitlesToVideo,
   checkFfmpeg,
@@ -19,6 +20,7 @@ import {
   parseSilenceIntervals,
   planAudioSplitPoints,
   prepareAudio,
+  probeVideoChapters,
   resolveFfprobePath,
   resolveSubtitleCodec,
 } from "./ffmpeg.js";
@@ -1169,6 +1171,148 @@ describe("ffmpeg.ts", () => {
         expect(mockExeca).toHaveBeenCalledTimes(2);
         expect(warn).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("chapter metadata", () => {
+    const chapters = {
+      items: [
+        { seconds: 0.0015, timestamp: "00:00", title: "Intro" },
+        { seconds: 30.1236, timestamp: "00:30", title: "a=b;c#d\\e\nf" },
+        { seconds: 125, timestamp: "02:05", title: "Finale" },
+      ],
+      durationSeconds: 130.5,
+    };
+    const expectedMetadata = [
+      ";FFMETADATA1",
+      "[CHAPTER]",
+      "TIMEBASE=1/1000",
+      "START=2",
+      "END=30124",
+      "title=Intro",
+      "[CHAPTER]",
+      "TIMEBASE=1/1000",
+      "START=30124",
+      "END=125000",
+      "title=a\\=b\\;c\\#d\\\\e\\\nf",
+      "[CHAPTER]",
+      "TIMEBASE=1/1000",
+      "START=125000",
+      "END=130500",
+      "title=Finale",
+      "",
+    ].join("\n");
+
+    it("writes complete ffmetadata with rounded times and escaped titles", () => {
+      expect(buildChaptersFfmetadata(chapters)).toBe(expectedMetadata);
+    });
+
+    it.each([
+      { subtitleCount: 2, failures: 0 },
+      { subtitleCount: 0, failures: 0 },
+      { subtitleCount: 0, failures: 1 },
+      { subtitleCount: 2, failures: 2 },
+    ])(
+      "maps chapters with $subtitleCount subtitles and $failures FFmpeg failures, then cleans up",
+      async ({ subtitleCount, failures }) => {
+        const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "vsub-ffmpeg-test-"));
+        const fixture = (name: string) => path.join(fixtureDir, name);
+        const input = fixture("video.mp4");
+        const output = fixture("out.mkv");
+        const subtitles = Array.from({ length: subtitleCount }, (_, index) => ({
+          path: fixture(`sub-${index}.srt`),
+          language: "en",
+        }));
+        let tempDir: string | undefined;
+        let attempts = 0;
+        mockExeca.mockReset();
+        try {
+          for (const file of [input, ...subtitles.map((sub) => sub.path)])
+            fs.writeFileSync(file, "");
+          mockExeca.mockImplementation(async (_exe: string, args: string[]) => {
+            const metadata = args[2 * (subtitleCount + 1) + 1];
+            if (!metadata) throw new Error("Missing metadata input");
+            tempDir = path.dirname(metadata);
+            const metadataContents = fs.readFileSync(metadata, "utf8");
+            attempts++;
+            if (attempts <= failures) throw new Error("mock FFmpeg failure");
+            fs.writeFileSync(output, metadataContents);
+          });
+          const result = embedSubtitlesToVideo(input, subtitles, output, {
+            chapters,
+            warn: vi.fn(),
+          });
+          if (failures === 2) {
+            await expect(result).rejects.toThrow("mock FFmpeg failure");
+          } else {
+            await expect(result).resolves.toBe(output);
+            expect(fs.readFileSync(output, "utf8")).toBe(expectedMetadata);
+          }
+          expect(mockExeca).toHaveBeenCalledTimes(Math.min(failures + 1, 2));
+          for (const [, args] of mockExeca.mock.calls as [string, string[]][]) {
+            const offset = 2 * (subtitleCount + 1);
+            expect(args.slice(0, offset)).toEqual([
+              "-i",
+              input,
+              ...subtitles.flatMap((sub) => ["-i", sub.path]),
+            ]);
+            expect(args[offset]).toBe("-i");
+            expect(
+              args.slice(args.indexOf("-map_chapters"), args.indexOf("-map_chapters") + 2),
+            ).toEqual(["-map_chapters", String(subtitleCount + 1)]);
+            if (subtitleCount === 0) {
+              expect(args.filter((arg) => /^(?:\d+:s$|-c:s:|-metadata:s:s:)/.test(arg))).toEqual(
+                [],
+              );
+            }
+          }
+          expect(tempDir).toBeDefined();
+          expect(fs.existsSync(tempDir ?? "")).toBe(false);
+        } finally {
+          mockExeca.mockReset();
+          fs.rmSync(fixtureDir, { recursive: true, force: true });
+        }
+      },
+    );
+  });
+
+  describe("probeVideoChapters", () => {
+    it("reads duration and chapter count in one ffprobe call", async () => {
+      mockExeca
+        .mockReset()
+        .mockResolvedValueOnce({ stdout: '{"format":{"duration":"130.5"},"chapters":[{},{}]}' });
+      await expect(probeVideoChapters("video.mp4", "ffmpeg.exe", "en")).resolves.toEqual({
+        durationSeconds: 130.5,
+        chapterCount: 2,
+      });
+      expect(mockExeca).toHaveBeenCalledExactlyOnceWith("ffprobe.exe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-show_chapters",
+        "-of",
+        "json",
+        "video.mp4",
+      ]);
+    });
+
+    it.each([
+      undefined,
+      "",
+      "null",
+      "{}",
+      '{"format":{"duration":"N/A"}}',
+      '{"format":{"duration":0}}',
+      '{"format":{"duration":true}}',
+    ])("reports a probe error for %j", async (stdout) => {
+      mockExeca.mockReset();
+      if (stdout === undefined) mockExeca.mockRejectedValueOnce(new Error("ffprobe failed"));
+      else mockExeca.mockResolvedValueOnce({ stdout });
+      await expect(async () => probeVideoChapters("video.mp4", "ffmpeg", "en")).rejects.toThrow(
+        'Could not read the length and chapters of "video.mp4" with ffprobe:',
+      );
+      expect(mockExeca).toHaveBeenCalledTimes(1);
     });
   });
 });

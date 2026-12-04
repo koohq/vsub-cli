@@ -7,6 +7,7 @@ import {
   MIN_CHAPTER_SECONDS,
   MIN_YOUTUBE_CHAPTERS,
   normalizeChapters,
+  parseChaptersFile,
   parseChaptersFormat,
   parseOutputFormats,
   parseSummaryFormat,
@@ -20,6 +21,89 @@ import {
 import type { SrtEntry } from "./srt.js";
 
 describe("formatter.ts", () => {
+  describe("parseChaptersFile", () => {
+    it("sorts TXT chapters and preserves punctuation and internal whitespace", () => {
+      const content =
+        "\uFEFF 01:02:03 Last\r\n  \r\n1:00:00 Later\r\n02:03 Two\r\n 1:02  a  = # ;  \r\n";
+      expect(parseChaptersFile("chapters.TXT", content, "en")).toEqual([
+        { seconds: 62, timestamp: "01:02", title: "a  = # ;" },
+        { seconds: 123, timestamp: "02:03", title: "Two" },
+        { seconds: 3600, timestamp: "01:00:00", title: "Later" },
+        { seconds: 3723, timestamp: "01:02:03", title: "Last" },
+      ]);
+    });
+
+    it.each(["txt", "json", "vtt"] as const)("round-trips formatted %s chapters", (format) => {
+      const chapters = [
+        { seconds: 2, timestamp: "00:02", title: "Introduction" },
+        { seconds: 3605, timestamp: "01:00:05", title: "後半" },
+      ];
+      expect(
+        parseChaptersFile(`chapters.${format}`, formatChapters(chapters, format, 3610)),
+      ).toEqual(chapters);
+    });
+
+    it("reads short VTT timestamps and joins cue text while ignoring end times", () => {
+      const content =
+        "\uFEFFWEBVTT\r\n\r\nNOTE ignored\r\n \r\ncue\r\n00:02.375 --> ignored\r\n A \r\n B \r\n";
+      expect(parseChaptersFile("chapters.vtt", content)).toEqual([
+        { seconds: 2.375, timestamp: "00:02", title: "A B" },
+      ]);
+    });
+
+    it.each([
+      ["txt", "\ninvalid", "Line 2", "2 行目"],
+      ["txt", "00:60 Title", "Line 1", "1 行目"],
+      ["txt", "1:60:00 Title", "Line 1", "1 行目"],
+      ["json", "{", "not a chapters JSON file", "章の JSON ではありません"],
+      ["json", "{}", "not a chapters JSON file", "章の JSON ではありません"],
+      [
+        "json",
+        '[{"title":"","seconds":0}]',
+        "not a chapters JSON file",
+        "章の JSON ではありません",
+      ],
+      [
+        "json",
+        '[{"title":"A","seconds":-1}]',
+        "not a chapters JSON file",
+        "章の JSON ではありません",
+      ],
+      [
+        "json",
+        '[{"title":"A","seconds":"0"}]',
+        "not a chapters JSON file",
+        "章の JSON ではありません",
+      ],
+      [
+        "json",
+        '[{"title":"A","seconds":1e309}]',
+        "not a chapters JSON file",
+        "章の JSON ではありません",
+      ],
+      ["vtt", "invalid", "not a WebVTT", "WebVTT の章のファイルではありません"],
+      [
+        "vtt",
+        "WEBVTT\n\n00:01.000 --> 00:02.000",
+        "not a WebVTT",
+        "WebVTT の章のファイルではありません",
+      ],
+      ["txt", " ", "No chapters found", "章がありません"],
+      ["json", "[]", "No chapters found", "章がありません"],
+      ["vtt", "WEBVTT", "No chapters found", "章がありません"],
+      [
+        "json",
+        '[{"title":"A","seconds":1.0004},{"title":"B","seconds":1}]',
+        "starting at 00:01",
+        "00:01 から始まる章",
+      ],
+      ["csv", "", "Cannot read chapters", "から章を読めません"],
+    ])("reports localized errors for %s content %s", (extension, content, en, ja) => {
+      expect(() => parseChaptersFile(`chapters.${extension}`, content, "en")).toThrow(en);
+      expect(() => parseChaptersFile(`chapters.${extension}`, content, "ja")).toThrow(ja);
+    });
+  });
+
   it.each(["srt", "vtt", "txt", "json"] as const)("omits speakers from %s files", (format) => {
     const entry = { id: 1, startTime: "00:00:00,000", endTime: "00:00:01,000", text: "Hello" };
     expect(formatEntries([{ ...entry, speaker: "private-label" }], format)).toBe(

@@ -14,7 +14,7 @@ import {
 } from "./cache.js";
 import { createProgram } from "./cli.js";
 import { DEFAULT_GEMINI_MODEL, ensureApiKeys, getConfig, saveGlobalConfig } from "./config.js";
-import { checkFfmpeg, embedSubtitlesToVideo } from "./ffmpeg.js";
+import { checkFfmpeg, embedSubtitlesToVideo, probeVideoChapters } from "./ffmpeg.js";
 import { getI18n } from "./i18n/index.js";
 import { runInitWizard } from "./init.js";
 import {
@@ -111,6 +111,7 @@ vi.mock("./ffmpeg.js", async (importOriginal) => {
     checkFfmpeg: vi.fn().mockResolvedValue(undefined),
     burnSubtitlesToVideo: vi.fn().mockResolvedValue("output.mp4"),
     embedSubtitlesToVideo: vi.fn().mockResolvedValue("output.mp4"),
+    probeVideoChapters: vi.fn(),
   };
 });
 
@@ -2203,6 +2204,179 @@ describe("CLI integration harness", () => {
         expect(exitSpy).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe("embed chapters", () => {
+    let chapterFile: string;
+    let target: string;
+    let stderr: string;
+    let stderrSpy: ReturnType<typeof vi.spyOn>;
+    let safety: ReturnType<typeof vi.spyOn>;
+    let confirmation: ReturnType<typeof vi.spyOn> | undefined;
+
+    beforeEach(() => {
+      chapterFile = path.join(tmpDir, "video.chapters.txt");
+      target = path.join(tmpDir, "video.embedded.mp4");
+      fs.writeFileSync(chapterFile, "0:01 Introduction\n0:31 Finale\n");
+      fs.writeFileSync(target, "pre-existing");
+      vi.mocked(probeVideoChapters).mockResolvedValue({ durationSeconds: 130.5, chapterCount: 0 });
+      safety = vi.spyOn(safetyModule, "ensureWritableTargets");
+      stderr = "";
+      stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(((
+        chunk: string | Uint8Array,
+      ) => {
+        stderr += chunk.toString();
+        return true;
+      }) as never);
+    });
+
+    afterEach(() => {
+      stderrSpy.mockRestore();
+      safety.mockRestore();
+      confirmation?.mockRestore();
+      confirmation = undefined;
+    });
+
+    it.each([false, true])(
+      "passes chapters to embedding (with subtitle: %s)",
+      async (withSubtitle) => {
+        if (withSubtitle) {
+          chapterFile = path.join(tmpDir, "video.chapters.json");
+          fs.writeFileSync(
+            chapterFile,
+            JSON.stringify([
+              { seconds: 31, title: "Finale", timestamp: "ignored" },
+              { seconds: 1, title: "Introduction" },
+            ]),
+          );
+        }
+        const subtitleArgs = withSubtitle ? [dummySrtPath] : [];
+        await runCli(
+          "--lang",
+          "en",
+          "embed",
+          dummyVideoPath,
+          ...subtitleArgs,
+          "--chapters",
+          chapterFile,
+          "--backup",
+        );
+        expect(exitSpy).not.toHaveBeenCalled();
+        expect(probeVideoChapters).toHaveBeenCalledExactlyOnceWith(dummyVideoPath, "ffmpeg", "en");
+        expect(embedSubtitlesToVideo).toHaveBeenCalledExactlyOnceWith(
+          dummyVideoPath,
+          subtitleArgs.map((sub) => expect.objectContaining({ path: sub })),
+          target,
+          expect.objectContaining({
+            chapters: {
+              durationSeconds: 130.5,
+              items: [
+                { seconds: 1, timestamp: "00:01", title: "Introduction" },
+                { seconds: 31, timestamp: "00:31", title: "Finale" },
+              ],
+            },
+          }),
+        );
+        expect(stripVTControlCharacters(logSpy.mock.calls.flat().join("\n"))).toContain(
+          withSubtitle ? "(1 subtitle track(s), 2 chapter(s))" : "(2 chapter(s))",
+        );
+      },
+    );
+
+    it.each([
+      { name: "no inputs", flags: [], message: "Specify at least one subtitle file or --chapters" },
+      {
+        name: "replacement only",
+        flags: ["--replace-chapters"],
+        message: "--replace-chapters requires --chapters",
+      },
+      {
+        name: "missing file",
+        content: null,
+        message: "Chapters file not found: video.chapters.txt",
+      },
+      { name: "invalid file", content: "bad", message: 'Line 1 of "video.chapters.txt"' },
+      {
+        name: "beyond duration",
+        content: "2:11 Late",
+        message: "starts at or after the end of the video",
+      },
+    ])("skips output safety and backup for $name", async ({ content, flags, message }) => {
+      if (content === null) fs.unlinkSync(chapterFile);
+      else if (content !== undefined) fs.writeFileSync(chapterFile, content);
+      await runCli(
+        "--lang",
+        "en",
+        "embed",
+        dummyVideoPath,
+        "--backup",
+        ...(flags ?? ["--chapters", chapterFile]),
+      );
+      expect(stripVTControlCharacters(stderr)).toContain(message);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(safety).not.toHaveBeenCalled();
+      expect(embedSubtitlesToVideo).not.toHaveBeenCalled();
+      expect(fs.existsSync(`${target}.bak`)).toBe(false);
+    });
+
+    it.each([
+      { chapterCount: 3, replace: true, answer: undefined, proceeds: true },
+      { chapterCount: 3, replace: false, answer: undefined, proceeds: false },
+      { chapterCount: 3, replace: false, answer: "y", proceeds: true },
+      { chapterCount: 3, replace: false, answer: "n", proceeds: false },
+      { chapterCount: 0, replace: false, answer: undefined, proceeds: true },
+    ])(
+      "handles $chapterCount existing chapters (replace=$replace, answer=$answer)",
+      async ({ chapterCount, replace, answer, proceeds }) => {
+        vi.mocked(probeVideoChapters).mockResolvedValue({ durationSeconds: 130.5, chapterCount });
+        const promptFn = vi.fn().mockResolvedValue(answer);
+        const actual = safetyModule.confirmChapterReplacement;
+        confirmation = vi
+          .spyOn(safetyModule, "confirmChapterReplacement")
+          .mockImplementation((video, existing, incoming, options) =>
+            actual(video, existing, incoming, {
+              ...options,
+              isInteractive: answer !== undefined,
+              promptFn,
+            }),
+          );
+        const flags = replace ? ["--replace-chapters"] : [];
+        await runCli(
+          "--lang",
+          "en",
+          "embed",
+          dummyVideoPath,
+          "--chapters",
+          chapterFile,
+          "--backup",
+          ...flags,
+        );
+        expect(promptFn).toHaveBeenCalledTimes(answer === undefined ? 0 : 1);
+        expect(safety).toHaveBeenCalledTimes(proceeds ? 1 : 0);
+        expect(embedSubtitlesToVideo).toHaveBeenCalledTimes(proceeds ? 1 : 0);
+        expect(fs.existsSync(`${target}.bak`)).toBe(proceeds);
+        if (!proceeds && answer === undefined) {
+          expect(exitSpy).toHaveBeenCalledWith(1);
+          expect(stripVTControlCharacters(stderr)).toContain("Specify --replace-chapters");
+        } else {
+          expect(exitSpy).not.toHaveBeenCalled();
+        }
+        if (answer === "n") {
+          expect(stripVTControlCharacters(logSpy.mock.calls.flat().join("\n"))).toContain(
+            "Processing aborted.",
+          );
+        }
+      },
+    );
+
+    it("documents optional subtitles and chapter flags", () => {
+      const command = createProgram().commands.find((item) => item.name() === "embed");
+      const help = stripVTControlCharacters(command?.helpInformation() ?? "").replace(/\s+/g, " ");
+      expect(help).toContain("<video-file> [subtitle-files...]");
+      expect(help).toContain("Subtitle files to embed as tracks (.srt); optional with --chapters");
+      expect(help).toContain("--chapters <file>");
+      expect(help).toContain("--replace-chapters");
+    });
   });
 
   describe("embed unsupported container pre-check", () => {
