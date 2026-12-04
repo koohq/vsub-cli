@@ -738,7 +738,8 @@ export async function embedSubtitlesToVideo(
   const originalCodec = CONTAINER_SUBTITLE_CODECS[inExt] === subtitleCodec ? "copy" : subtitleCodec;
   const avCodecs = ["-c:v", "copy", "-c:a", "copy"];
   const newTrackCodecs = subtitles.flatMap((_, i) => [`-c:s:${i}`, subtitleCodec]);
-  const outputArgs: string[] = [];
+  // Bound the MP4-family movie timescale so QuickTime chapter durations fit in 32 bits.
+  const outputArgs = subtitleCodec === "mov_text" ? ["-movie_timescale", "1000"] : [];
 
   // Set language and title metadata for each subtitle stream
   for (let i = 0; i < subtitles.length; i++) {

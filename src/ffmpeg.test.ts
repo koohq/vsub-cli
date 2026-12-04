@@ -882,6 +882,39 @@ describe("ffmpeg.ts", () => {
   });
 
   describe("embedSubtitlesToVideo", () => {
+    it.each([
+      ["mp4", true],
+      ["m4v", true],
+      ["mov", true],
+      ["mkv", false],
+      ["webm", false],
+    ])(
+      "sets the MP4 movie timescale on both attempts for %s only when supported",
+      async (ext, expected) => {
+        vi.spyOn(fs, "existsSync").mockReturnValue(true);
+        mockExeca
+          .mockRejectedValueOnce(new Error("first attempt"))
+          .mockResolvedValueOnce({ stdout: "" });
+        try {
+          await embedSubtitlesToVideo("video.mp4", [{ path: "sub.srt" }], `out.${ext}`, {
+            warn: vi.fn(),
+          });
+          expect(mockExeca).toHaveBeenCalledTimes(2);
+          for (const [, args] of mockExeca.mock.calls as [string, string[]][]) {
+            const index = args.indexOf("-movie_timescale");
+            if (expected) {
+              expect(index).toBeGreaterThan(-1);
+              expect(args[index + 1]).toBe("1000");
+            } else {
+              expect(index).toBe(-1);
+            }
+          }
+        } finally {
+          vi.restoreAllMocks();
+        }
+      },
+    );
+
     it("should throw error if input video does not exist", async () => {
       vi.spyOn(fs, "existsSync").mockReturnValue(false);
       await expect(
@@ -1016,6 +1049,9 @@ describe("ffmpeg.ts", () => {
           codec,
           "-c:s:1",
           codec,
+          ...(output.endsWith(".mp4") || output.endsWith(".m4v")
+            ? ["-movie_timescale", "1000"]
+            : []),
           "-metadata:s:s:0",
           "language=jpn",
           "-metadata:s:s:0",

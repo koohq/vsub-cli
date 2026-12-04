@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execa } from "execa";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { embedSubtitlesToVideo, resolveFfprobePath } from "./ffmpeg.js";
+import { type EmbedSubtitlesOptions, embedSubtitlesToVideo, resolveFfprobePath } from "./ffmpeg.js";
 import { REAL_PROCESS_TEST_TIMEOUT_MS } from "./test-support/real-process-timeout.js";
 
 const ffmpeg = "ffmpeg";
@@ -29,8 +29,8 @@ interface ProbeResult {
     tags?: { language?: string; title?: string; filename?: string; mimetype?: string };
     disposition: { default: number };
   }>;
-  chapters: unknown[];
-  format: { tags?: { title?: string } };
+  chapters: Array<{ start_time: string; end_time: string; tags: { title: string } }>;
+  format: { duration: string; tags?: { title?: string } };
 }
 
 describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
@@ -149,22 +149,91 @@ describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
       ],
       { cwd },
     );
+
+    const starts = [0, 60_000, 125_000, 130_000];
+    const metadata = [";FFMETADATA1", "title=Long sample video"];
+    for (const [index, title] of ["Part A", "Part B", "Part C"].entries()) {
+      metadata.push(
+        "[CHAPTER]",
+        "TIMEBASE=1/1000",
+        `START=${starts[index]}`,
+        `END=${starts[index + 1]}`,
+        `title=${title}`,
+      );
+    }
+    fs.writeFileSync(path.join(cwd, "long.ffmeta"), `${metadata.join("\n")}\n`);
+    await execa(
+      ffmpeg,
+      [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=s=32x32:d=130:r=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=130:sample_rate=44100",
+        "-i",
+        "long.ffmeta",
+        "-map",
+        "0:v",
+        "-map",
+        "1:a",
+        "-map_metadata",
+        "2",
+        "-map_chapters",
+        "2",
+        "-c:v",
+        "mpeg4",
+        "-c:a",
+        "aac",
+        "-video_track_timescale",
+        "30001",
+        "-movie_timescale",
+        "1000",
+        "long.mp4",
+      ],
+      { cwd },
+    );
+    await execa(
+      ffmpeg,
+      [
+        "-i",
+        "long.mp4",
+        ...videoAndAudio,
+        "-video_track_timescale",
+        "90000",
+        "-movie_timescale",
+        "1000",
+        "long-90k.mp4",
+      ],
+      { cwd },
+    );
   }, REAL_PROCESS_TEST_TIMEOUT_MS);
 
   afterAll(() => {
     if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  async function embedAndProbe(input: string, output: string): Promise<ProbeResult> {
+  async function embedAndProbe(
+    input: string,
+    output: string,
+    options?: EmbedSubtitlesOptions,
+    addSubtitle = true,
+  ): Promise<ProbeResult> {
     if (!tempDir) throw new Error("Missing fixture directory");
     const warn = vi.fn();
     const outputPath = await embedSubtitlesToVideo(
       path.join(tempDir, input),
-      [{ path: path.join(tempDir, "sub.ja.srt"), language: "ja" }],
+      addSubtitle ? [{ path: path.join(tempDir, "sub.ja.srt"), language: "ja" }] : [],
       path.join(tempDir, output),
-      { ffmpegPath: ffmpeg, lang: "en", warn },
+      { ffmpegPath: ffmpeg, lang: "en", warn, ...options },
     );
     expect(warn).not.toHaveBeenCalled();
+    return probe(outputPath);
+  }
+
+  async function probe(file: string): Promise<ProbeResult> {
     const { stdout } = await execa(ffprobe, [
       "-v",
       "error",
@@ -173,7 +242,7 @@ describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
       "-show_format",
       "-of",
       "json",
-      outputPath,
+      file,
     ]);
     return JSON.parse(stdout) as ProbeResult;
   }
@@ -181,6 +250,36 @@ describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
   function subtitleStreams({ streams }: ProbeResult) {
     return streams.filter((stream) => stream.codec_type === "subtitle");
   }
+
+  function chapterTimes({ chapters }: ProbeResult) {
+    return chapters.map((chapter) => [
+      Math.round(Number(chapter.start_time) * 1000),
+      Math.round(Number(chapter.end_time) * 1000),
+      chapter.tags.title,
+    ]);
+  }
+
+  const quickTimeChapterTrack = expect.objectContaining({
+    codec_type: "data",
+    codec_name: "bin_data",
+  });
+
+  it.each(["long.mp4", "long-90k.mp4"])(
+    "preserves the QuickTime chapter track in %s beyond 121.7 seconds",
+    async (file) => {
+      if (!tempDir) throw new Error("Missing fixture directory");
+      const input = await probe(path.join(tempDir, file));
+      expect(chapterTimes(input)).toEqual([
+        [0, 60_000, "Part A"],
+        [60_000, 125_000, "Part B"],
+        [125_000, 130_000, "Part C"],
+      ]);
+      const output = await embedAndProbe(file, `embedded-${file}`);
+      expect(chapterTimes(output)).toEqual(chapterTimes(input));
+      expect(output.streams).toContainEqual(quickTimeChapterTrack);
+    },
+    REAL_PROCESS_TEST_TIMEOUT_MS,
+  );
 
   it(
     "keeps the original MP4 subtitle after the new track along with chapters and title",
