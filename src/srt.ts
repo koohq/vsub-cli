@@ -16,6 +16,30 @@ const CJK_REGEX =
 export const PUNCTUATION_ONLY_REGEX = /^[\p{P}\p{S}\s]+$/u;
 export const OPENING_BRACKET_ONLY_REGEX = /^[「『（(［[｛{〈《【“‘"']+$/u;
 
+const KANA_REGEX = /[\u3041-\u3096\u30a1-\u30fa]/;
+const CLOSING_BRACKET_ONLY_REGEX = /^[」』）)］\]｝}〉》】”’]+$/;
+const HIRAGANA_SEGMENT_REGEX = /^[\u3041-\u309fー]+$/;
+const PHRASE_JOIN_BLOCKER_REGEX = /[\u3041-\u309f\p{P}\p{S}\s]$/u;
+
+// ICU does not report parts of speech. Treat hiragana segments as attached
+// unless they are in this list of words that can start a phrase.
+const PHRASE_START_WORDS = new Set(
+  `これ それ あれ どれ この その あの どの ここ そこ あそこ どこ
+  こう そう ああ どう こんな そんな あんな どんな こちら そちら あちら どちら
+  こっち そっち あっち どっち そういう こういう ああいう どういう
+  しかし しかも そして それから それで それに ただし つまり または あるいは
+  さて すると ところで なお さらに また ただ
+  とても すごく すっごく もう まだ まず ずっと ちょっと もっと やっぱり やはり
+  たぶん きっと ぜひ ほとんど よく あまり あんまり なかなか かなり ほぼ いつも
+  いつ もし たとえば しっかり すっかり はっきり ゆっくり きちんと ちゃんと とにかく
+  せっかく やっと ついに まさに うん ええ はい いいえ えっと まあ ほら
+  みんな みなさん わたし あなた こと もの ところ とき ため
+  むしろ けっこう ぜんぜん ほんと ほんとに すぐ すぐに もちろん たしかに たくさん
+  だいたい ちょうど まったく かならず ぜったい なるべく できれば できるだけ いろいろ
+  いろんな そろそろ どんどん だんだん ますます もしかして もしかしたら ちなみに ところが
+  それでも あと ぜひとも とりあえず さっき いま まだまだ`.split(/\s+/),
+);
+
 // ICU uses the same CJK word dictionaries regardless of the requested locale.
 const wordSegmenter = new Intl.Segmenter("ja", { granularity: "word" });
 
@@ -25,6 +49,62 @@ const wordSegmenter = new Intl.Segmenter("ja", { granularity: "word" });
  */
 export function splitIntoWordSegments(text: string): string[] {
   return Array.from(wordSegmenter.segment(text), ({ segment }) => segment);
+}
+
+/** Groups ICU word segments into Japanese phrases without dropping any text. */
+export function splitIntoPhraseSegments(text: string): string[] {
+  const segments = splitIntoWordSegments(text);
+  if (!KANA_REGEX.test(text)) return segments;
+
+  const phrases: string[] = [];
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index];
+    if (segment === undefined) break;
+    const last = phrases.length - 1;
+    const previous = phrases[last];
+    const hasPreviousPhrase = previous !== undefined && !PUNCTUATION_ONLY_REGEX.test(previous);
+
+    if (PUNCTUATION_ONLY_REGEX.test(segment)) {
+      if (hasPreviousPhrase && CLOSING_BRACKET_ONLY_REGEX.test(segment)) {
+        let end = index + 1;
+        let following = segments[end];
+        while (following !== undefined && CLOSING_BRACKET_ONLY_REGEX.test(following)) {
+          following = segments[++end];
+        }
+        if (
+          following !== undefined &&
+          HIRAGANA_SEGMENT_REGEX.test(following) &&
+          !PHRASE_START_WORDS.has(following)
+        ) {
+          phrases[last] = previous + segments.slice(index, end + 1).join("");
+          index = end;
+          continue;
+        }
+      }
+      phrases.push(segment);
+      continue;
+    }
+
+    const next = segments[index + 1];
+    if (
+      (segment === "お" || segment === "ご") &&
+      next !== undefined &&
+      !PUNCTUATION_ONLY_REGEX.test(next) &&
+      !HIRAGANA_SEGMENT_REGEX.test(next)
+    ) {
+      phrases.push(segment + next);
+      index++;
+    } else if (
+      hasPreviousPhrase &&
+      !PHRASE_START_WORDS.has(segment) &&
+      (HIRAGANA_SEGMENT_REGEX.test(segment) || !PHRASE_JOIN_BLOCKER_REGEX.test(previous))
+    ) {
+      phrases[last] = previous + segment;
+    } else {
+      phrases.push(segment);
+    }
+  }
+  return phrases;
 }
 
 /**
@@ -191,11 +271,11 @@ export interface ReflowOptions {
   noReflow?: boolean | undefined;
 }
 
-/** Attaches punctuation and spaces to adjacent CJK word segments. */
-function cjkWordUnits(text: string): string[] {
+/** Attaches punctuation and spaces to adjacent CJK segments. */
+function cjkWordUnits(segments: string[]): string[] {
   const units: string[] = [];
   let pendingPrefix = "";
-  for (const segment of splitIntoWordSegments(text)) {
+  for (const segment of segments) {
     const last = units.length - 1;
     if (!PUNCTUATION_ONLY_REGEX.test(segment)) {
       units.push(pendingPrefix + segment);
@@ -221,7 +301,13 @@ function splitClauseIntoWords(clause: string, maxLength: number, isCjk: boolean)
   const trimmed = clause.trim();
   if (trimmed.length <= maxLength) return [trimmed];
 
-  const words = isCjk ? cjkWordUnits(trimmed) : trimmed.split(/\s+/).filter(Boolean);
+  const words = isCjk
+    ? cjkWordUnits(splitIntoPhraseSegments(trimmed)).flatMap((unit) =>
+        unit.trimEnd().length > maxLength && KANA_REGEX.test(trimmed)
+          ? cjkWordUnits(splitIntoWordSegments(unit))
+          : [unit],
+      )
+    : trimmed.split(/\s+/).filter(Boolean);
   if (!isCjk && words.length <= 1) {
     // Unbroken token exceeding maxLength
     const chunks: string[] = [];

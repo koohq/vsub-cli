@@ -227,6 +227,33 @@ describe("buildEntriesFromWords", () => {
       ]);
     });
 
+    it("favors a phrase boundary over the longest gap before a particle", () => {
+      const text = "駅前のお店で新しい商品の価格帯と品質を詳しく調べてから注文を決めます";
+      const gapAt = text.indexOf("帯と") + 1;
+      const segments = new Intl.Segmenter("ja", { granularity: "word" }).segment(text);
+      expect(text.length).toBeGreaterThan(32);
+      expect(segments.containing(gapAt)?.index).toBe(gapAt);
+      const words = timedPieces([...text], new Map([[gapAt, 0.12]]));
+      expect(build(words).map((entry) => entry.text)).toEqual([
+        "駅前のお店で新しい商品の価格帯と",
+        "品質を詳しく調べてから注文を決めます",
+      ]);
+    });
+
+    it("favors a word boundary when there is no phrase boundary in the middle", () => {
+      const words = timedPieces(
+        [..."価格帯品質性能です"],
+        new Map([
+          [4, 0.12],
+          [5, 0.06],
+        ]),
+      );
+      expect(build(words, { maxLength: 6 }).map((entry) => entry.text)).toEqual([
+        "価格帯品質",
+        "性能です",
+      ]);
+    });
+
     it("aligns word boundaries with multi-character pieces and adjacent Latin text", () => {
       const words = timedPieces(
         ["駅前", "で", "AI", "画像", "の", "価", "格", "を", "調べる"],
@@ -236,8 +263,8 @@ describe("buildEntriesFromWords", () => {
         ]),
       );
       expect(build(words, { maxLength: 10 }).map((entry) => entry.text)).toEqual([
-        "駅前でAI",
-        "画像の価格を調べる",
+        "駅前でAI画像の",
+        "価格を調べる",
       ]);
     });
   });

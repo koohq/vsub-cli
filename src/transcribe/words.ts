@@ -7,6 +7,7 @@ import {
   OPENING_BRACKET_ONLY_REGEX,
   PUNCTUATION_ONLY_REGEX,
   type SrtEntry,
+  splitIntoPhraseSegments,
   splitIntoWordSegments,
 } from "../srt.js";
 import type { TimedText } from "./transcriber.js";
@@ -153,6 +154,7 @@ function splitScore(
   j: number,
   leftLength: number,
   totalLength: number,
+  atPhraseBoundary: boolean,
   atWordBoundary: boolean,
 ): number[] {
   const previous = group[j - 1] as Word;
@@ -165,6 +167,7 @@ function splitScore(
   return [
     inMiddle,
     punctuation,
+    atPhraseBoundary ? 1 : 0,
     atWordBoundary ? 1 : 0,
     Math.round(gapBetween(previous, next) / SPLIT_GAP_UNIT_MS),
     -Math.abs(fraction - 0.5),
@@ -180,17 +183,23 @@ function isBetter(candidate: number[], best: number[]): boolean {
   return false;
 }
 
+function segmentStarts(segments: string[]): Set<number> {
+  const starts = new Set<number>();
+  let offset = 0;
+  for (const segment of segments) {
+    starts.add(offset);
+    offset += segment.length;
+  }
+  return starts;
+}
+
 /** Step 3: splits a group in two until each part satisfies the limits. */
 function splitToLimits(group: Group, limits: Limits): Group[] {
   if (group.length <= 1 || !exceedsLimits(group, limits)) return [group];
 
   const text = joinTexts(group.map((w) => w.text));
-  const wordBoundaries = new Set<number>();
-  let offset = 0;
-  for (const segment of splitIntoWordSegments(text)) {
-    wordBoundaries.add(offset);
-    offset += segment.length;
-  }
+  const wordBoundaries = segmentStarts(splitIntoWordSegments(text));
+  const phraseBoundaries = segmentStarts(splitIntoPhraseSegments(text));
 
   let best: { j: number; score: number[] } | undefined;
   let leftText = (group[0] as Word).text;
@@ -200,6 +209,7 @@ function splitToLimits(group: Group, limits: Limits): Group[] {
       j,
       leftText.length,
       text.length,
+      phraseBoundaries.has(leftText.length),
       wordBoundaries.has(leftText.length),
     );
     if (!best || isBetter(score, best.score)) best = { j, score };

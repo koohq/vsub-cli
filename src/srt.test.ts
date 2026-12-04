@@ -7,6 +7,7 @@ import {
   parseSrt,
   parseSrtTime,
   reflowSrtEntries,
+  splitIntoPhraseSegments,
   splitIntoWordSegments,
   stringifySrt,
 } from "./srt.js";
@@ -26,6 +27,42 @@ describe("srt.ts", () => {
 
     it("returns no segments for empty text", () => {
       expect(splitIntoWordSegments("")).toEqual([]);
+    });
+  });
+
+  describe("splitIntoPhraseSegments", () => {
+    it.each([
+      [
+        "駅前のお店で価格帯とか品質とかを比べてみたんですよね",
+        ["駅前の", "お店で", "価格帯とか", "品質とかを", "比べてみたんですよね"],
+      ],
+      [
+        "これは本当に大事なことなので覚えておいてください",
+        ["これは", "本当に", "大事な", "ことなので", "覚えておいてください"],
+      ],
+      [
+        "今日は雨が降っていたのでずっと家にいました",
+        ["今日は", "雨が", "降っていたので", "ずっと", "家に", "いました"],
+      ],
+      [
+        "これは『「テスト」』ですね、ご飯とAI画像を確認する",
+        ["これは", "『", "「", "テスト」』ですね", "、", "ご飯と", "AI画像を", "確認する"],
+      ],
+    ])("groups the segments of %s and preserves the text", (text, expected) => {
+      const segments = splitIntoPhraseSegments(text);
+      expect(segments).toEqual(expected);
+      expect(segments.join("")).toBe(text);
+    });
+
+    it.each(["车站附近的商店比较了价格区间", "오늘 아침에 시장에서 과일을 샀어요", "AI images"])(
+      "keeps the word segments of %s when there is no kana",
+      (text) => {
+        expect(splitIntoPhraseSegments(text)).toEqual(splitIntoWordSegments(text));
+      },
+    );
+
+    it("returns no segments for empty text", () => {
+      expect(splitIntoPhraseSegments("")).toEqual([]);
     });
   });
 
@@ -332,9 +369,31 @@ Second entry
     });
 
     it.each([
+      {
+        text: "駅前のお店で価格帯とか品質とかを比べてみたんですよね",
+        maxLength: 10,
+        lines: ["駅前のお店で", "価格帯とか品質とかを", "比べてみたんですよね"],
+      },
+      {
+        text: "これは「テスト」です",
+        maxLength: 9,
+        lines: ["これは", "「テスト」です"],
+      },
+      {
+        text: "価格帯とか",
+        maxLength: 4,
+        lines: ["価格帯", "とか"],
+      },
+    ])("packs Japanese phrases or falls back to words in $text", ({ text, maxLength, lines }) => {
+      const actualLines = reflow(text, maxLength).map((entry) => entry.text);
+      expect(actualLines).toEqual(lines);
+      expect(actualLines.join("")).toBe(text);
+    });
+
+    it.each([
       ["駅前で「価格」…", ["駅前で", "「価格」…"]],
       ["駅前のお店「価格」", ["駅前のお店", "「価格」"]],
-      ["駅前のお店で…見る", ["駅前のお店", "で…見る"]],
+      ["駅前のお店で…見る", ["駅前の", "お店で…見る"]],
     ])("keeps brackets and punctuation with adjacent words in %s", (text, lines) => {
       expect(reflow(text, 6).map((entry) => entry.text)).toEqual(lines);
     });
