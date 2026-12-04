@@ -16,7 +16,7 @@ const CJK_REGEX =
 export const PUNCTUATION_ONLY_REGEX = /^[\p{P}\p{S}\s]+$/u;
 export const OPENING_BRACKET_ONLY_REGEX = /^[「『（(［[｛{〈《【“‘"']+$/u;
 
-const KANA_REGEX = /[\u3041-\u3096\u30a1-\u30fa]/;
+export const KANA_REGEX = /[\u3041-\u3096\u30a1-\u30fa]/;
 const CLOSING_BRACKET = /[」』）)］\]｝}〉》】”’]/u.source;
 const CLOSING_BRACKET_ONLY_REGEX = new RegExp(`^${CLOSING_BRACKET}+$`, "u");
 const QUOTE_END_REGEX = new RegExp(

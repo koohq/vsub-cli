@@ -121,6 +121,22 @@ describe("buildEntriesFromWords", () => {
     });
   });
 
+  describe("Japanese comma pauses", () => {
+    it.each([
+      [[..."私の答え、", "次をどうぞ。"], 0.8, ["私の答え、", "次をどうぞ。"]],
+      [["私の答え、", "次をどうぞ。"], 0.79, ["私の答え、次をどうぞ。"]],
+      [["例えば、", "こうします。"], 0.9, ["例えば、こうします。"]],
+      [["苹果香蕉、", "还有葡萄。"], 0.9, ["苹果香蕉、还有葡萄。"]],
+      [["For today,", "bring an umbrella."], 0.9, ["For today, bring an umbrella."]],
+      [["「私の答え、」", "次をどうぞ。"], 0.8, ["「私の答え、」", "次をどうぞ。"]],
+      [["私の答え", "次をどうぞ。"], 0.9, ["私の答え次をどうぞ。"]],
+      [["私の答え，", "次をどうぞ。"], 0.9, ["私の答え，次をどうぞ。"]],
+    ])("segments %j with a %s second gap", (pieces, gap, lines) => {
+      const words = timedPieces(pieces, new Map([[pieces.length - 1, gap]]));
+      expect(build(words).map((entry) => entry.text)).toEqual(lines);
+    });
+  });
+
   describe("rule examples", () => {
     it.each<{ name: string; chunks: WordChunk[]; expected: Expected[] }>([
       {

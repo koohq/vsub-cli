@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_LENGTH_LATIN,
   formatSrtTimeMs,
   isCjkText,
+  KANA_REGEX,
   OPENING_BRACKET_ONLY_REGEX,
   PUNCTUATION_ONLY_REGEX,
   type SrtEntry,
@@ -32,6 +33,10 @@ export interface WordSegmentationOptions {
 
 /** Gap between two words (ms) at or above which a new subtitle starts. */
 const CUT_GAP_MS = 1000;
+/** Minimum pause (ms) after a Japanese comma to start a new subtitle. */
+const CLAUSE_CUT_GAP_MS = 800;
+/** Minimum length of the subtitle before that pause, including the comma. */
+const CLAUSE_CUT_MIN_LENGTH = 5;
 /** Longest duration (ms) a single word may have; longer words are clamped. */
 const MAX_WORD_MS = 1500;
 /** Longest extension (ms) of a subtitle's end into the free time before the next one. */
@@ -50,6 +55,7 @@ const QUOTE_LOOKAHEAD_WORDS = 8;
 
 const SENTENCE_END_REGEX = /[。．！？.!?…][」』）)"'”’]*$/u;
 const CLAUSE_END_REGEX = /[、，,；;：:・][」』）)"'”’]*$/u;
+const JAPANESE_COMMA_END_REGEX = /、[」』）)］\]｝}〉》】”’]*$/u;
 const CJK_FULLWIDTH_REGEX =
   /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/;
 
@@ -122,6 +128,12 @@ function continuesQuoteAt(before: string, words: Group, index: number): boolean 
   return continuesQuotedSentence(before, after);
 }
 
+function shouldCutAfterJapaneseComma(group: Group, previous: Word, gap: number): boolean {
+  if (gap < CLAUSE_CUT_GAP_MS || !JAPANESE_COMMA_END_REGEX.test(previous.text)) return false;
+  const text = joinTexts(group.map((word) => word.text));
+  return text.length >= CLAUSE_CUT_MIN_LENGTH && KANA_REGEX.test(text);
+}
+
 /** Step 2: cuts the words at long gaps and sentence ends. */
 function cutIntoGroups(words: Word[]): Group[] {
   const groups: Group[] = [];
@@ -133,7 +145,9 @@ function cutIntoGroups(words: Word[]): Group[] {
       if (
         gap >= CUT_GAP_MS ||
         (previous.speaker && word.speaker && previous.speaker !== word.speaker) ||
-        (SENTENCE_END_REGEX.test(previous.text) && !continuesQuoteAt(previous.text, words, index))
+        (SENTENCE_END_REGEX.test(previous.text) &&
+          !continuesQuoteAt(previous.text, words, index)) ||
+        shouldCutAfterJapaneseComma(current, previous, gap)
       ) {
         groups.push(current);
         current = [];
