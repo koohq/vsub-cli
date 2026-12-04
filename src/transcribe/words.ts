@@ -1,4 +1,5 @@
 import {
+  continuesQuotedSentence,
   DEFAULT_MAX_DURATION_SECONDS,
   DEFAULT_MAX_LENGTH_CJK,
   DEFAULT_MAX_LENGTH_LATIN,
@@ -44,6 +45,8 @@ const SPLIT_FRACTION_MIN = 0.25;
 const SPLIT_FRACTION_MAX = 0.75;
 /** Gap rounding unit (ms) when comparing split positions. */
 const SPLIT_GAP_UNIT_MS = 10;
+/** Number of words to inspect after a possible quote ending. */
+const QUOTE_LOOKAHEAD_WORDS = 8;
 
 const SENTENCE_END_REGEX = /[。．！？.!?…][」』）)"'”’]*$/u;
 const CLAUSE_END_REGEX = /[、，,；;：:・][」』）)"'”’]*$/u;
@@ -112,20 +115,29 @@ function gapBetween(previous: Word, next: Word): number {
   return next.startMs - previous.endMs;
 }
 
+function continuesQuoteAt(before: string, words: Group, index: number): boolean {
+  const after = joinTexts(
+    words.slice(index, index + QUOTE_LOOKAHEAD_WORDS).map((word) => word.text),
+  );
+  return continuesQuotedSentence(before, after);
+}
+
 /** Step 2: cuts the words at long gaps and sentence ends. */
 function cutIntoGroups(words: Word[]): Group[] {
   const groups: Group[] = [];
   let current: Group = [];
-  for (const word of words) {
+  for (const [index, word] of words.entries()) {
     const previous = current[current.length - 1];
-    if (
-      previous &&
-      (gapBetween(previous, word) >= CUT_GAP_MS ||
-        SENTENCE_END_REGEX.test(previous.text) ||
-        (previous.speaker && word.speaker && previous.speaker !== word.speaker))
-    ) {
-      groups.push(current);
-      current = [];
+    if (previous) {
+      const gap = gapBetween(previous, word);
+      if (
+        gap >= CUT_GAP_MS ||
+        (previous.speaker && word.speaker && previous.speaker !== word.speaker) ||
+        (SENTENCE_END_REGEX.test(previous.text) && !continuesQuoteAt(previous.text, words, index))
+      ) {
+        groups.push(current);
+        current = [];
+      }
     }
     current.push(word);
   }
@@ -156,14 +168,17 @@ function splitScore(
   totalLength: number,
   atPhraseBoundary: boolean,
   atWordBoundary: boolean,
+  continuesQuote: boolean,
 ): number[] {
   const previous = group[j - 1] as Word;
   const next = group[j] as Word;
   const fraction = leftLength / totalLength;
   const inMiddle = fraction >= SPLIT_FRACTION_MIN && fraction <= SPLIT_FRACTION_MAX ? 1 : 0;
   let punctuation = 0;
-  if (SENTENCE_END_REGEX.test(previous.text)) punctuation = 2;
-  else if (CLAUSE_END_REGEX.test(previous.text)) punctuation = 1;
+  if (!continuesQuote) {
+    if (SENTENCE_END_REGEX.test(previous.text)) punctuation = 2;
+    else if (CLAUSE_END_REGEX.test(previous.text)) punctuation = 1;
+  }
   return [
     inMiddle,
     punctuation,
@@ -204,13 +219,15 @@ function splitToLimits(group: Group, limits: Limits): Group[] {
   let best: { j: number; score: number[] } | undefined;
   let leftText = (group[0] as Word).text;
   for (let j = 1; j < group.length; j++) {
+    const continuesQuote = continuesQuoteAt(leftText, group, j);
     const score = splitScore(
       group,
       j,
       leftText.length,
       text.length,
-      phraseBoundaries.has(leftText.length),
+      !continuesQuote && phraseBoundaries.has(leftText.length),
       wordBoundaries.has(leftText.length),
+      continuesQuote,
     );
     if (!best || isBetter(score, best.score)) best = { j, score };
     const nextText = (group[j] as Word).text;

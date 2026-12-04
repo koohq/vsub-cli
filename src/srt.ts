@@ -17,7 +17,26 @@ export const PUNCTUATION_ONLY_REGEX = /^[\p{P}\p{S}\s]+$/u;
 export const OPENING_BRACKET_ONLY_REGEX = /^[「『（(［[｛{〈《【“‘"']+$/u;
 
 const KANA_REGEX = /[\u3041-\u3096\u30a1-\u30fa]/;
-const CLOSING_BRACKET_ONLY_REGEX = /^[」』）)］\]｝}〉》】”’]+$/;
+const CLOSING_BRACKET = /[」』）)］\]｝}〉》】”’]/u.source;
+const CLOSING_BRACKET_ONLY_REGEX = new RegExp(`^${CLOSING_BRACKET}+$`, "u");
+const QUOTE_END_REGEX = new RegExp(
+  `(?:[？！?!]${CLOSING_BRACKET}*|[。．]${CLOSING_BRACKET}+)$`,
+  "u",
+);
+const JAPANESE_SENTENCE_BOUNDARY_REGEX = new RegExp(
+  `(?<=[。！？]${CLOSING_BRACKET}*)(?!${CLOSING_BRACKET})`,
+  "u",
+);
+const QUOTE_CONTINUATION_WORDS = new Set([
+  "って",
+  "と",
+  "とか",
+  "なんて",
+  "みたい",
+  "など",
+  "という",
+  "っていう",
+]);
 const HIRAGANA_SEGMENT_REGEX = /^[\u3041-\u309fー]+$/;
 const PHRASE_JOIN_BLOCKER_REGEX = /[\u3041-\u309f\p{P}\p{S}\s]$/u;
 
@@ -42,6 +61,28 @@ const PHRASE_START_WORDS = new Set(
 
 // ICU uses the same CJK word dictionaries regardless of the requested locale.
 const wordSegmenter = new Intl.Segmenter("ja", { granularity: "word" });
+
+// A quotation can continue after a question, exclamation, or closing bracket.
+// A bare full stop can precede a new sentence starting with ということで.
+export function continuesQuotedSentence(before: string, after: string): boolean {
+  if (!QUOTE_END_REGEX.test(before.trimEnd())) return false;
+  const first = wordSegmenter.segment(after.trimStart()).containing(0);
+  return first !== undefined && QUOTE_CONTINUATION_WORDS.has(first.segment);
+}
+
+function joinQuoteContinuations(parts: string[]): string[] {
+  const joined: string[] = [];
+  for (const part of parts) {
+    const last = joined.length - 1;
+    const previous = joined[last];
+    if (previous !== undefined && continuesQuotedSentence(previous, part)) {
+      joined[last] = previous + part;
+    } else {
+      joined.push(part);
+    }
+  }
+  return joined;
+}
 
 /**
  * Splits text into word segments (Intl.Segmenter, including spaces and punctuation).
@@ -301,13 +342,16 @@ function splitClauseIntoWords(clause: string, maxLength: number, isCjk: boolean)
   const trimmed = clause.trim();
   if (trimmed.length <= maxLength) return [trimmed];
 
-  const words = isCjk
-    ? cjkWordUnits(splitIntoPhraseSegments(trimmed)).flatMap((unit) =>
-        unit.trimEnd().length > maxLength && KANA_REGEX.test(trimmed)
-          ? cjkWordUnits(splitIntoWordSegments(unit))
-          : [unit],
-      )
-    : trimmed.split(/\s+/).filter(Boolean);
+  const phraseUnits = isCjk ? cjkWordUnits(splitIntoPhraseSegments(trimmed)) : [];
+  const words = !isCjk
+    ? trimmed.split(/\s+/).filter(Boolean)
+    : KANA_REGEX.test(trimmed)
+      ? joinQuoteContinuations(phraseUnits).flatMap((unit) =>
+          unit.trimEnd().length > maxLength
+            ? joinQuoteContinuations(cjkWordUnits(splitIntoWordSegments(unit)))
+            : [unit],
+        )
+      : phraseUnits;
   if (!isCjk && words.length <= 1) {
     // Unbroken token exceeding maxLength
     const chunks: string[] = [];
@@ -430,10 +474,14 @@ function splitTextIntoSentences(text: string, maxLength: number, isCjk: boolean)
       continue;
     }
 
-    const sentenceRegex = isCjk ? /(?<=[。！？])/ : /(?<=[.!?])\s+(?=[A-Z0-9"'\p{Lu}])/u;
-
-    const rawSentences = line
-      .split(sentenceRegex)
+    const hasKana = isCjk && KANA_REGEX.test(line);
+    const sentenceRegex = hasKana
+      ? JAPANESE_SENTENCE_BOUNDARY_REGEX
+      : isCjk
+        ? /(?<=[。！？])/
+        : /(?<=[.!?])\s+(?=[A-Z0-9"'\p{Lu}])/u;
+    const sentences = line.split(sentenceRegex);
+    const rawSentences = (hasKana ? joinQuoteContinuations(sentences) : sentences)
       .map((s) => s.trim())
       .filter(Boolean);
     if (rawSentences.length <= 1) {

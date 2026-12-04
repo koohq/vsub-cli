@@ -83,7 +83,44 @@ function build(words: TimedText[], options?: WordSegmentationOptions): SrtEntry[
   return buildEntriesFromWords([chunk(words)], options);
 }
 
+function timedPieces(pieces: string[], gaps: ReadonlyMap<number, number>): TimedText[] {
+  let time = 0;
+  return pieces.map((piece, index) => {
+    time += gaps.get(index) ?? 0;
+    const word = w(time, time + 0.1, piece);
+    time = word.end;
+    return word;
+  });
+}
+
 describe("buildEntriesFromWords", () => {
+  describe("Japanese quote continuations", () => {
+    it.each([
+      ["まだないの？", "って思いますよね。", 0.02, ["まだないの？って思いますよね。"]],
+      ["「すごい！」", "という声がした。", 0.02, ["「すごい！」という声がした。"]],
+      [
+        "今日で終わりです。",
+        "ということで帰ります。",
+        0.02,
+        ["今日で終わりです。", "ということで帰ります。"],
+      ],
+      ["まだないの？", "って思いますよね。", 1, ["まだないの？", "って思いますよね。"]],
+    ])("segments %s followed by %s with a %s second gap", (before, after, gap, lines) => {
+      const words = timedPieces([...before, ...after], new Map([[before.length, gap]]));
+      expect(build(words).map((entry) => entry.text)).toEqual(lines);
+    });
+
+    it("favors another phrase boundary over the longest gap before a quote continuation", () => {
+      const before = "駅前のお店で新しい商品は売っていないの？";
+      const after = "って聞いたら店員が別の商品を案内した。";
+      const words = timedPieces([...before, ...after], new Map([[before.length, 0.2]]));
+      expect(build(words).map((entry) => entry.text)).toEqual([
+        "駅前のお店で新しい商品は売っていないの？って",
+        "聞いたら店員が別の商品を案内した。",
+      ]);
+    });
+  });
+
   describe("rule examples", () => {
     it.each<{ name: string; chunks: WordChunk[]; expected: Expected[] }>([
       {
@@ -196,16 +233,6 @@ describe("buildEntriesFromWords", () => {
   });
 
   describe("word boundaries when splitting overlong groups", () => {
-    function timedPieces(pieces: string[], gaps: ReadonlyMap<number, number>): TimedText[] {
-      let time = 0;
-      return pieces.map((piece, index) => {
-        time += gaps.get(index) ?? 0;
-        const word = w(time, time + 0.1, piece);
-        time = word.end;
-        return word;
-      });
-    }
-
     it.each([
       ["駅前のお店で野菜と果物の価格を調べて帰ります", "価格"],
       ["今天在车站附近的商店比较商品价格区间", "价格"],

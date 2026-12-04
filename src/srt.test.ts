@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  continuesQuotedSentence,
   formatSrtTime,
   formatSrtTimeMs,
   isCjkText,
@@ -13,6 +14,28 @@ import {
 } from "./srt.js";
 
 describe("srt.ts", () => {
+  describe("continuesQuotedSentence", () => {
+    it.each([
+      ["ないの？", "って思う", true],
+      ["すごい！」", "という声", true],
+      ["行こう。」", "と言った", true],
+      ["本当？", "とか言って", true],
+      ["何これ？", "みたいな", true],
+      ["本当?』】  ", "  なんて言った", true],
+      ["すごい．）", "などと言った", true],
+      ["何!", "っていう場合", true],
+      ["本当？", "とても良い", false],
+      ["終わりです。", "ということで", false],
+      ["何？", "でも", false],
+      ["すごい", "って思う", false],
+      ["Really?", "and then", false],
+      ["真的吗？", "他说", false],
+      ["本当？", "  ", false],
+    ])("checks %j followed by %j", (before, after, expected) => {
+      expect(continuesQuotedSentence(before, after)).toBe(expected);
+    });
+  });
+
   describe("splitIntoWordSegments", () => {
     it.each([
       ["駅前のお店で価格を調べる", "価格"],
@@ -332,6 +355,29 @@ Second entry
         { maxLength },
       );
     }
+
+    it.each([
+      [
+        "今日は晴れ。どこに行くの？って聞いた。",
+        15,
+        ["今日は晴れ。", "どこに行くの？って聞いた。"],
+      ],
+      ["朝でした。「すごい！」って思った。", 15, ["朝でした。", "「すごい！」って思った。"]],
+      ["「はい。」それから帰る。", 8, ["「はい。」", "それから帰る。"]],
+      ["駅前ではどこに行くの？って聞いた。", 12, ["駅前ではどこに", "行くの？って聞いた。"]],
+      ["行きませんか？って聞く。", 7, ["行きません", "か？って聞く。"]],
+    ])("keeps Japanese sentence boundaries and quotation units in %s", (text, maxLength, lines) => {
+      const actualLines = reflow(text, maxLength).map((entry) => entry.text);
+      expect(actualLines).toEqual(lines);
+      expect(actualLines.join("")).toBe(text);
+    });
+
+    it.each([
+      ["「你好！」我们出发吧。", 7, ["「你好！", "」我们出发吧。"]],
+      ["「안녕！」그럼가자。", 6, ["「안녕！", "」그럼가자。"]],
+    ])("preserves existing sentence boundaries without kana in %s", (text, maxLength, lines) => {
+      expect(reflow(text, maxLength).map((entry) => entry.text)).toEqual(lines);
+    });
 
     it.each([
       { text: "駅前のお店で価格を調べる", maxLength: 7, lines: ["駅前のお店で", "価格を調べる"] },
