@@ -22,12 +22,88 @@ inputs:
 runs:
   using: "composite"
   steps:
-    - name: Install FFmpeg
+    - name: Plan FFmpeg package download
+      id: ffmpeg-plan
       if: inputs.with-ffmpeg == 'true'
       shell: bash
       run: |
         sudo apt-get update
+        uris="$RUNNER_TEMP/ffmpeg-uris.txt"
+        apt-get install --print-uris -qq --no-install-recommends ffmpeg > "$uris"
+
+        if [[ ! -s "$uris" ]]; then
+          echo 'needed=false' >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        source /etc/os-release
+        prefix="ffmpeg-debs-v1-$RUNNER_OS-$RUNNER_ARCH-$VERSION_CODENAME-"
+        # Mirror URLs can differ even when the package contents are identical.
+        hash=$(awk '{print $2, $4}' "$uris" | LC_ALL=C sort | sha256sum)
+        {
+          echo 'needed=true'
+          echo "key=$prefix${hash%% *}"
+          echo "restore-prefix=$prefix"
+        } >> "$GITHUB_OUTPUT"
+        awk '{bytes += $3} END {printf "FFmpeg needs %d packages (%.1f MB)\n", NR, bytes / 1000000}' "$uris"
+
+    - name: Restore FFmpeg package cache
+      id: ffmpeg-cache
+      if: inputs.with-ffmpeg == 'true' && steps.ffmpeg-plan.outputs.needed == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ffmpeg-debs
+        key: ${{ steps.ffmpeg-plan.outputs.key }}
+        restore-keys: ${{ steps.ffmpeg-plan.outputs.restore-prefix }}
+
+    - name: Install FFmpeg
+      if: inputs.with-ffmpeg == 'true'
+      shell: bash
+      env:
+        FFMPEG_PACKAGES_NEEDED: ${{ steps.ffmpeg-plan.outputs.needed }}
+        FFMPEG_CACHE_HIT: ${{ steps.ffmpeg-cache.outputs.cache-hit }}
+      run: |
+        if [[ "$FFMPEG_PACKAGES_NEEDED" == 'true' ]]; then
+          cache_dir="$RUNNER_TEMP/ffmpeg-debs"
+          archives=/var/cache/apt/archives
+          mirrors=/etc/apt/apt-mirrors.txt
+
+          shopt -s nullglob
+          cached_debs=("$cache_dir"/*.deb)
+          if (( ${#cached_debs[@]} > 0 )); then
+            sudo cp -- "${cached_debs[@]}" "$archives/"
+          fi
+
+          if [[ "$FFMPEG_CACHE_HIT" != 'true' ]]; then
+            download=(apt-get install -y --no-install-recommends --download-only ffmpeg)
+            if ! sudo timeout --kill-after=30 300 "${download[@]}"; then
+              echo '::warning::FFmpeg package download failed or timed out after 300s; retrying with Ubuntu archive mirrors'
+              if [[ -f "$mirrors" ]]; then
+                sudo sed -i -E '\@^[[:space:]]*https?://(archive|security)\.ubuntu\.com/@!d' "$mirrors"
+              fi
+              # Reuse the indexes so the retry downloads the versions in the cache key.
+              sudo "${download[@]}"
+            fi
+
+            rm -rf -- "$cache_dir"
+            mkdir -p -- "$cache_dir"
+            while read -r _ filename _; do
+              if [[ -f "$archives/$filename" ]]; then
+                cp -- "$archives/$filename" "$cache_dir/"
+              else
+                echo "::warning::FFmpeg package missing from apt archives: $filename"
+              fi
+            done < "$RUNNER_TEMP/ffmpeg-uris.txt"
+          fi
+        fi
         sudo apt-get install -y --no-install-recommends ffmpeg
+
+    - name: Save FFmpeg package cache
+      if: inputs.with-ffmpeg == 'true' && steps.ffmpeg-plan.outputs.needed == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ffmpeg-debs
+        key: ${{ steps.ffmpeg-plan.outputs.key }}
 
     - name: Setup pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
