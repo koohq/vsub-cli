@@ -96,7 +96,8 @@ export interface SummaryData {
   detectedLanguage?: string | undefined;
   targetLanguage?: string | undefined;
   targetLanguages?: string[] | undefined;
-  entriesCount: number;
+  entriesCount?: number | undefined;
+  chaptersCount?: number | undefined;
   outputFiles: string[];
   skippedTranslation?: boolean | undefined;
   skippedLanguages?: string[] | undefined;
@@ -232,7 +233,12 @@ export function formatSummaryBox(data: SummaryData, lang?: SupportedLanguage | s
     addRow(m.prompt, pc.dim(`"${truncatedPrompt}"`));
   }
 
-  addRow(m.subtitleLines, pc.magenta(m.linesValue(data.entriesCount)));
+  if (data.entriesCount !== undefined) {
+    addRow(m.subtitleLines, pc.magenta(m.linesValue(data.entriesCount)));
+  }
+  if (data.chaptersCount !== undefined) {
+    addRow(m.chapters, pc.magenta(m.chaptersValue(data.chaptersCount)));
+  }
 
   if (data.backedUpFiles && data.backedUpFiles.length > 0) {
     lines.push("");

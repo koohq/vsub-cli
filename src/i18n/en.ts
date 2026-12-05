@@ -34,6 +34,8 @@ export const en = {
     prompt: "Trans Prompt",
     subtitleLines: "Subtitle Lines",
     linesValue: (count: number) => `${count} lines`,
+    chapters: "Chapters",
+    chaptersValue: (count: number) => `${count} chapter(s)`,
     backupsHeader: "Backups:",
     outputFilesHeader: "Output Files:",
     segmentsValue: (count: number, sizeStr: string) => `${count} segments${sizeStr}`,
@@ -317,8 +319,13 @@ export const en = {
     replaceChaptersWithoutChapters: "--replace-chapters requires --chapters <file>.",
     unsupportedContainer: (file: string, ext: string, supported: string) =>
       `Cannot embed subtitle tracks into "${file}": the ${ext || "(no extension)"} container does not support soft subtitles (supported: ${supported}). Specify an output file with a supported container, for example "-o <name>.mkv".`,
-    stepEmbedding: "Embedding subtitle track(s) via FFmpeg stream copy...",
-    stepSaved: (path: string) => `Embedded video saved successfully: ${path}`,
+    stepEmbedding: (subtitles: number, chapters: number): string => {
+      if (chapters === 0) return "Embedding subtitle track(s) via FFmpeg stream copy...";
+      if (subtitles === 0) return "Embedding chapters via FFmpeg stream copy...";
+      return "Embedding subtitle track(s) and chapters via FFmpeg stream copy...";
+    },
+    stepSaved: (path: string, _subtitles: number, _chapters: number) =>
+      `Embedded video saved successfully: ${path}`,
   },
 
   batch: {

@@ -1599,7 +1599,8 @@ export function createProgram(): Command {
             };
           });
 
-          spinner.start(em.stepEmbedding);
+          const chaptersCount = chapters?.items.length ?? 0;
+          spinner.start(em.stepEmbedding(tracks.length, chaptersCount));
           await embedSubtitlesToVideo(resolvedVideoPath, tracks, resolvedOutputPath, {
             ffmpegPath: rawConfig.ffmpegPath,
             verbose,
@@ -1607,7 +1608,9 @@ export function createProgram(): Command {
             warn: (message) => showSpinnerNotice(spinner, verbose, "warn", message),
             ...(chapters && { chapters }),
           });
-          spinner.succeed(em.stepSaved(path.basename(resolvedOutputPath)));
+          spinner.succeed(
+            em.stepSaved(path.basename(resolvedOutputPath), tracks.length, chaptersCount),
+          );
 
           const durationMs = Date.now() - startTime;
           let outStats: fs.Stats | undefined;
@@ -1634,7 +1637,8 @@ export function createProgram(): Command {
                   mediaFile: path.basename(resolvedVideoPath),
                   mediaType: "video",
                   durationMs,
-                  entriesCount: totalEntriesCount,
+                  ...(tracks.length > 0 && { entriesCount: totalEntriesCount }),
+                  ...(chaptersCount > 0 && { chaptersCount }),
                   backedUpFiles:
                     safetyCheck.backedUp.length > 0
                       ? safetyCheck.backedUp.map((b) => b.backup)

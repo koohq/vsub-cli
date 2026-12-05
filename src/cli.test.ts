@@ -2299,6 +2299,54 @@ describe("CLI integration harness", () => {
     );
 
     it.each([
+      {
+        withSubtitle: false,
+        lang: "ja",
+        start: "FFmpeg ストリームコピーで章を埋め込み中...",
+        saved: "章を埋め込んだ動画を保存完了: ",
+        chapters: /章数.*2 件/,
+        subtitles: /字幕行数/,
+      },
+      {
+        withSubtitle: true,
+        lang: "en",
+        start: "Embedding subtitle track(s) and chapters via FFmpeg stream copy...",
+        saved: "Embedded video saved successfully: ",
+        chapters: /Chapters.*2 chapter\(s\)/,
+        subtitles: /Subtitle Lines.*2 lines/,
+      },
+    ])(
+      "reports embed progress and counts in $lang",
+      async ({ withSubtitle, lang, start, saved, chapters, subtitles }) => {
+        const spinner = ui.createSpinner("", { isSilent: true });
+        const startSpy = vi.spyOn(spinner, "start");
+        const succeedSpy = vi.spyOn(spinner, "succeed");
+        const create = vi.spyOn(ui, "createSpinner").mockReturnValue(spinner);
+        try {
+          await runCli(
+            "-l",
+            lang,
+            "embed",
+            dummyVideoPath,
+            ...(withSubtitle ? [dummySrtPath] : []),
+            "--chapters",
+            chapterFile,
+            "--overwrite",
+          );
+          expect(exitSpy).not.toHaveBeenCalled();
+          expect(startSpy).toHaveBeenCalledWith(start);
+          expect(succeedSpy).toHaveBeenCalledWith(saved + path.basename(target));
+          const summary = stripVTControlCharacters(logSpy.mock.calls.flat().join("\n"));
+          expect(summary).toMatch(chapters);
+          if (withSubtitle) expect(summary).toMatch(subtitles);
+          else expect(summary).not.toMatch(subtitles);
+        } finally {
+          create.mockRestore();
+        }
+      },
+    );
+
+    it.each([
       { name: "no inputs", flags: [], message: "Specify at least one subtitle file or --chapters" },
       {
         name: "replacement only",

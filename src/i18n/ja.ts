@@ -36,6 +36,8 @@ export const ja: typeof en = {
     prompt: "翻訳指示",
     subtitleLines: "字幕行数",
     linesValue: (count: number) => `${count} 行`,
+    chapters: "章数",
+    chaptersValue: (count: number) => `${count} 件`,
     backupsHeader: "バックアップ:",
     outputFilesHeader: "出力ファイル:",
     segmentsValue: (count: number, sizeStr: string) => `${count} セグメント${sizeStr}`,
@@ -325,8 +327,16 @@ export const ja: typeof en = {
       "--replace-chapters は --chapters <ファイル> と一緒に指定してください。",
     unsupportedContainer: (file: string, ext: string, supported: string) =>
       `「${file}」には字幕トラックを埋め込めません。${ext || "（拡張子なし）"} のコンテナはソフトサブに対応していません（対応: ${supported}）。対応するコンテナの出力先を指定してください（例: -o <名前>.mkv）。`,
-    stepEmbedding: "FFmpeg ストリームコピーで字幕トラックを埋め込み中...",
-    stepSaved: (path: string) => `字幕トラック埋め込み動画を保存完了: ${path}`,
+    stepEmbedding: (subtitles: number, chapters: number) => {
+      if (chapters === 0) return "FFmpeg ストリームコピーで字幕トラックを埋め込み中...";
+      if (subtitles === 0) return "FFmpeg ストリームコピーで章を埋め込み中...";
+      return "FFmpeg ストリームコピーで字幕トラックと章を埋め込み中...";
+    },
+    stepSaved: (path: string, subtitles: number, chapters: number) => {
+      if (chapters === 0) return `字幕トラック埋め込み動画を保存完了: ${path}`;
+      if (subtitles === 0) return `章を埋め込んだ動画を保存完了: ${path}`;
+      return `字幕トラックと章を埋め込んだ動画を保存完了: ${path}`;
+    },
   },
 
   batch: {

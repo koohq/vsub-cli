@@ -135,6 +135,35 @@ describe("ui module", () => {
   });
 
   describe("formatSummaryBox", () => {
+    it.each([
+      {
+        lang: "en",
+        subtitle: "Subtitle Lines",
+        lines: "1 lines",
+        chapter: "Chapters",
+        count: "2 chapter(s)",
+      },
+      { lang: "ja", subtitle: "字幕行数", lines: "1 行", chapter: "章数", count: "2 件" },
+    ] as const)(
+      "shows the supplied subtitle and chapter counts in $lang",
+      ({ lang, subtitle, lines, chapter, count }) => {
+        const data = { durationMs: 0, outputFiles: [] };
+        const rows = (counts: { entriesCount?: number; chaptersCount?: number }) =>
+          stripVTControlCharacters(formatSummaryBox({ ...data, ...counts }, lang)).split("\n");
+        const combined = rows({ entriesCount: 1, chaptersCount: 2 });
+        const subtitleRow = combined.findIndex((row) => row.includes(subtitle));
+        expect(combined[subtitleRow]).toContain(lines);
+        expect(combined[subtitleRow + 1]).toContain(chapter);
+        expect(combined[subtitleRow + 1]).toContain(count);
+        const chaptersOnly = rows({ chaptersCount: 2 }).join("\n");
+        expect(chaptersOnly).toContain(count);
+        expect(chaptersOnly).not.toContain(subtitle);
+        const subtitlesOnly = rows({ entriesCount: 1 }).join("\n");
+        expect(subtitlesOnly).toContain(lines);
+        expect(subtitlesOnly).not.toContain(chapter);
+      },
+    );
+
     it("should format summary box in English by default", () => {
       const summary = formatSummaryBox({
         videoFile: "test-video.mp4",
