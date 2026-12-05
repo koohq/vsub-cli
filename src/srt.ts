@@ -15,6 +15,21 @@ const CJK_REGEX =
 
 export const PUNCTUATION_ONLY_REGEX = /^[\p{P}\p{S}\s]+$/u;
 export const OPENING_BRACKET_ONLY_REGEX = /^[「『（(［[｛{〈《【“‘"']+$/u;
+const BRACKET_PAIRS = new Map([
+  ["「", "」"],
+  ["『", "』"],
+  ["（", "）"],
+  ["(", ")"],
+  ["［", "］"],
+  ["[", "]"],
+  ["｛", "｝"],
+  ["{", "}"],
+  ["〈", "〉"],
+  ["《", "》"],
+  ["【", "】"],
+  ["“", "”"],
+  ["‘", "’"],
+]);
 
 export const KANA_REGEX = /[\u3041-\u3096\u30a1-\u30fa]/;
 const CLOSING_BRACKET = /[」』）)］\]｝}〉》】”’]/u.source;
@@ -58,6 +73,9 @@ const PHRASE_START_WORDS = new Set(
   いろんな そろそろ どんどん だんだん ますます もしかして もしかしたら ちなみに ところが
   それでも あと ぜひとも とりあえず さっき いま まだまだ`.split(/\s+/),
 );
+const ADNOMINAL_WORDS = new Set(
+  "この その あの どの こんな そんな あんな どんな こういう そういう ああいう どういう".split(" "),
+);
 
 // ICU uses the same CJK word dictionaries regardless of the requested locale.
 const wordSegmenter = new Intl.Segmenter("ja", { granularity: "word" });
@@ -82,6 +100,47 @@ function joinQuoteContinuations(parts: string[]): string[] {
     }
   }
   return joined;
+}
+
+/** Finds paired brackets that fit within maxLength, using UTF-16 offsets. */
+export function findBracketSpans(
+  text: string,
+  maxLength: number,
+): Array<[start: number, end: number]> {
+  const stack: { start: number; closing: string }[] = [];
+  const spans: Array<[start: number, end: number]> = [];
+  for (let index = 0; index < text.length; index++) {
+    const char = text.charAt(index);
+    const closing = BRACKET_PAIRS.get(char);
+    if (closing !== undefined) {
+      stack.push({ start: index, closing });
+    } else if (CLOSING_BRACKET_ONLY_REGEX.test(char)) {
+      const match = stack.findLastIndex((bracket) => bracket.closing === char);
+      const opening = stack[match];
+      if (opening !== undefined) {
+        stack.length = match;
+        const end = index + 1;
+        if (end - opening.start <= maxLength) spans.push([opening.start, end]);
+      }
+    }
+  }
+  return spans;
+}
+
+function groupPartsInBrackets(parts: string[], maxLength: number): string[][] {
+  const spans = findBracketSpans(parts.join(""), maxLength);
+  const groups: string[][] = [];
+  let offset = 0;
+  for (const part of parts) {
+    const previousGroup = groups.at(-1);
+    if (previousGroup && spans.some(([start, end]) => start < offset && offset < end)) {
+      previousGroup.push(part);
+    } else {
+      groups.push([part]);
+    }
+    offset += part.length;
+  }
+  return groups;
 }
 
 /**
@@ -126,6 +185,8 @@ export function splitIntoPhraseSegments(text: string): string[] {
       continue;
     }
 
+    // ICU returns adnominals as separate words, so keep them in the same phrase as the next word.
+    const followsAdnominal = previous !== undefined && ADNOMINAL_WORDS.has(previous);
     const next = segments[index + 1];
     if (
       (segment === "お" || segment === "ご") &&
@@ -133,12 +194,14 @@ export function splitIntoPhraseSegments(text: string): string[] {
       !PUNCTUATION_ONLY_REGEX.test(next) &&
       !HIRAGANA_SEGMENT_REGEX.test(next)
     ) {
-      phrases.push(segment + next);
+      if (followsAdnominal) phrases[last] = previous + segment + next;
+      else phrases.push(segment + next);
       index++;
     } else if (
       hasPreviousPhrase &&
-      !PHRASE_START_WORDS.has(segment) &&
-      (HIRAGANA_SEGMENT_REGEX.test(segment) || !PHRASE_JOIN_BLOCKER_REGEX.test(previous))
+      (followsAdnominal ||
+        (!PHRASE_START_WORDS.has(segment) &&
+          (HIRAGANA_SEGMENT_REGEX.test(segment) || !PHRASE_JOIN_BLOCKER_REGEX.test(previous))))
     ) {
       phrases[last] = previous + segment;
     } else {
@@ -343,15 +406,22 @@ function splitClauseIntoWords(clause: string, maxLength: number, isCjk: boolean)
   if (trimmed.length <= maxLength) return [trimmed];
 
   const phraseUnits = isCjk ? cjkWordUnits(splitIntoPhraseSegments(trimmed)) : [];
+  const hasKana = isCjk && KANA_REGEX.test(trimmed);
+  const units = hasKana
+    ? groupPartsInBrackets(phraseUnits, maxLength).flatMap((group) => {
+        const joined = group.join("");
+        return joined.trimEnd().length <= maxLength ? [joined] : group;
+      })
+    : phraseUnits;
   const words = !isCjk
     ? trimmed.split(/\s+/).filter(Boolean)
-    : KANA_REGEX.test(trimmed)
-      ? joinQuoteContinuations(phraseUnits).flatMap((unit) =>
+    : hasKana
+      ? joinQuoteContinuations(units).flatMap((unit) =>
           unit.trimEnd().length > maxLength
             ? joinQuoteContinuations(cjkWordUnits(splitIntoWordSegments(unit)))
             : [unit],
         )
-      : phraseUnits;
+      : units;
   if (!isCjk && words.length <= 1) {
     // Unbroken token exceeding maxLength
     const chunks: string[] = [];
@@ -416,10 +486,12 @@ function splitSentenceIntoClauses(sentence: string, maxLength: number, isCjk: bo
 
   const clauseRegex = isCjk ? /(?<=[、・；：])/ : /(?<=[,;:])\s+|(?<=\s[-—]{1,2}\s)/;
 
-  const rawClauses = trimmed
-    .split(clauseRegex)
-    .map((c) => c.trim())
-    .filter(Boolean);
+  const clauses = trimmed.split(clauseRegex);
+  const groupedClauses =
+    isCjk && KANA_REGEX.test(trimmed)
+      ? groupPartsInBrackets(clauses, maxLength).map((group) => group.join(""))
+      : clauses;
+  const rawClauses = groupedClauses.map((c) => c.trim()).filter(Boolean);
   if (rawClauses.length <= 1) {
     return splitClauseIntoWords(trimmed, maxLength, isCjk);
   }
@@ -479,7 +551,10 @@ function splitTextIntoSentences(text: string, maxLength: number, isCjk: boolean)
       ? CJK_SENTENCE_BOUNDARY_REGEX
       : /(?<=[.!?])\s+(?=[A-Z0-9"'\p{Lu}])/u;
     const sentences = line.split(sentenceRegex);
-    const rawSentences = (hasKana ? joinQuoteContinuations(sentences) : sentences)
+    const groupedSentences = hasKana
+      ? groupPartsInBrackets(sentences, maxLength).map((group) => group.join(""))
+      : sentences;
+    const rawSentences = (hasKana ? joinQuoteContinuations(groupedSentences) : sentences)
       .map((s) => s.trim())
       .filter(Boolean);
     if (rawSentences.length <= 1) {

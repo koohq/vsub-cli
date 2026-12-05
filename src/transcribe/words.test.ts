@@ -94,6 +94,73 @@ function timedPieces(pieces: string[], gaps: ReadonlyMap<number, number>): Timed
 }
 
 describe("buildEntriesFromWords", () => {
+  describe("Japanese bracket spans and modifiers", () => {
+    it.each<[string, string, number, string[]]>([
+      [
+        "昨日の夜に友達から「うん、",
+        "今から行くね」というメッセージが届いたので駅まで迎えに行った",
+        0.3,
+        [
+          "昨日の夜に友達から「うん、今から行くね」という",
+          "メッセージが届いたので駅まで迎えに行った",
+        ],
+      ],
+      [
+        "「すごい！",
+        "本当に？」彼はそう言って笑った。",
+        0,
+        ["「すごい！本当に？」", "彼はそう言って笑った。"],
+      ],
+      [
+        "「私の答え、",
+        "次をどうぞ」と彼は言った。",
+        0.8,
+        ["「私の答え、次をどうぞ」と彼は言った。"],
+      ],
+      [
+        "「今日は朝から雨が降っていたので駅まで歩くのが本当に大変だった！",
+        "明日は晴れるといいな」と彼は言った。",
+        0,
+        [
+          "「今日は朝から雨が降っていたので駅まで歩くのが本当に大変だった！",
+          "明日は晴れるといいな」と彼は言った。",
+        ],
+      ],
+      [
+        "「すごい！",
+        "本当に？」彼はそう言って笑った。",
+        1,
+        ["「すごい！", "本当に？」", "彼はそう言って笑った。"],
+      ],
+      ["「你好！", "我们走吧」他说。", 0, ["「你好！", "我们走吧」他说。"]],
+      [
+        "駅前のお店でケーキを買ったのでとにかくこの",
+        "ケーキだけを今日中に全部食べてしまいたいと思う",
+        0.3,
+        [
+          "駅前のお店でケーキを買ったのでとにかく",
+          "このケーキだけを今日中に全部食べてしまいたいと思う",
+        ],
+      ],
+    ])("segments %s followed by %s with a %s second gap", (before, after, gap, lines) => {
+      const words = timedPieces([...before, ...after], new Map([[before.length, gap]]));
+      const actualLines = build(words).map((entry) => entry.text);
+      expect(actualLines).toEqual(lines);
+      expect(actualLines.join("")).toBe(before + after);
+    });
+
+    it.each([false, true])("uses the length limit for brackets with noLimits=%s", (noLimits) => {
+      const text = "「すごい！本当に？」";
+      const words = timedPieces([...text], new Map());
+      expect(build(words, { noLimits, maxLength: text.length }).map((entry) => entry.text)).toEqual(
+        [text],
+      );
+      expect(
+        build(words, { noLimits, maxLength: text.length - 1 }).map((entry) => entry.text),
+      ).toEqual(["「すごい！", "本当に？」"]);
+    });
+  });
+
   describe("Japanese quote continuations", () => {
     it.each([
       ["まだないの？", "って思いますよね。", 0.02, ["まだないの？って思いますよね。"]],

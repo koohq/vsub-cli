@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   continuesQuotedSentence,
+  findBracketSpans,
   formatSrtTime,
   formatSrtTimeMs,
   isCjkText,
@@ -14,6 +15,27 @@ import {
 } from "./srt.js";
 
 describe("srt.ts", () => {
+  describe("findBracketSpans", () => {
+    it.each<[string, number, [number, number][]]>([
+      [
+        "「肌（はだ）タイツ」",
+        10,
+        [
+          [0, 10],
+          [2, 6],
+        ],
+      ],
+      ["「肌（はだ）タイツ」", 9, [[2, 6]]],
+      ["」a「", 10, []],
+      ["「a）」", 10, [[0, 4]]],
+      ["「（a」）", 10, [[0, 4]]],
+      ["😀(a)", 3, [[2, 5]]],
+      ["’", 10, []],
+    ])("finds paired brackets in %s with a limit of %s", (text, maxLength, expected) => {
+      expect(findBracketSpans(text, maxLength).sort(([a], [b]) => a - b)).toEqual(expected);
+    });
+  });
+
   describe("continuesQuotedSentence", () => {
     it.each([
       ["ないの？", "って思う", true],
@@ -71,6 +93,10 @@ describe("srt.ts", () => {
         "これは『「テスト」』ですね、ご飯とAI画像を確認する",
         ["これは", "『", "「", "テスト」』ですね", "、", "ご飯と", "AI画像を", "確認する"],
       ],
+      ["とにかくこのキャラだけを", ["とにかく", "このキャラだけを"]],
+      ["そのお店で買ったそのケーキは", ["そのお店で", "買った", "そのケーキは"]],
+      ["こういう解説動画を", ["こういう解説動画を"]],
+      ["この、", ["この", "、"]],
     ])("groups the segments of %s and preserves the text", (text, expected) => {
       const segments = splitIntoPhraseSegments(text);
       expect(segments).toEqual(expected);
@@ -388,6 +414,62 @@ Second entry
         expect(actualLines.join("")).toBe(text);
       },
     );
+
+    it.each([
+      [
+        "友達が「この店のケーキは本当においしい！」と言っていたので行ってみた",
+        20,
+        ["友達が", "「この店のケーキは本当においしい！」と", "言っていたので行ってみた"],
+      ],
+      [
+        "先生は「はい、わかりました」と答えてから静かに教室を出ていった",
+        14,
+        ["先生は", "「はい、わかりました」と", "答えてから静かに教室を", "出ていった"],
+      ],
+      [
+        "必要なのは「マスク・タイツ・衣装」の三つで準備は簡単です",
+        14,
+        ["必要なのは", "「マスク・タイツ・衣装」の", "三つで準備は簡単です"],
+      ],
+      [
+        "今日は晴れていた。「すごい！本当に？」彼はそう言った。",
+        14,
+        ["今日は晴れていた。", "「すごい！本当に？」", "彼はそう言った。"],
+      ],
+      [
+        "「今日は朝から雨が降っていたので駅まで歩くのが大変だった」と彼は言った",
+        12,
+        ["「今日は朝から雨が", "降っていたので駅まで", "歩くのが大変だった」と", "彼は言った"],
+      ],
+      [
+        "駅前に「新しいお店（パン屋さん）」ができたので行ってみた",
+        14,
+        ["駅前に「新しいお店", "（パン屋さん）」ができたので", "行ってみた"],
+      ],
+      [
+        "とにかくこのキャラだけを完璧に再現したいと思っています",
+        12,
+        ["とにかく", "このキャラだけを完璧に", "再現したいと", "思っています"],
+      ],
+      [
+        "そのお店で買ったそのケーキはとてもおいしかった",
+        10,
+        ["そのお店で買った", "そのケーキは", "とてもおいしかった"],
+      ],
+      ["他说「你好、我们走吧」然后离开了房间", 8, ["他说「你好、", "我们走吧」然后", "离开了房间"]],
+    ])("packs bracketed text and Japanese modifiers in %s", (text, maxLength, lines) => {
+      const actualLines = reflow(text, maxLength).map((entry) => entry.text);
+      expect(actualLines).toEqual(lines);
+      expect(actualLines.join("")).toBe(text);
+    });
+
+    it("keeps English reflow around quotation marks", () => {
+      expect(
+        reflow("They said “wait, please” and then left the room quickly after that.", 30).map(
+          (entry) => entry.text,
+        ),
+      ).toEqual(["They said “wait,", "please” and then left the", "room quickly after that."]);
+    });
 
     it.each([
       { text: "駅前のお店で価格を調べる", maxLength: 7, lines: ["駅前のお店で", "価格を調べる"] },

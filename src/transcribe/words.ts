@@ -3,6 +3,7 @@ import {
   DEFAULT_MAX_DURATION_SECONDS,
   DEFAULT_MAX_LENGTH_CJK,
   DEFAULT_MAX_LENGTH_LATIN,
+  findBracketSpans,
   formatSrtTimeMs,
   isCjkText,
   KANA_REGEX,
@@ -109,12 +110,31 @@ function needsSpace(left: string, right: string): boolean {
   return !(CJK_FULLWIDTH_REGEX.test(leftLast) || CJK_FULLWIDTH_REGEX.test(rightFirst));
 }
 
-function joinTexts(texts: string[]): string {
+function joinTexts(texts: string[], starts?: number[]): string {
   let result = "";
   for (const text of texts) {
-    result += (result && needsSpace(result, text) ? " " : "") + text;
+    if (result && needsSpace(result, text)) result += " ";
+    starts?.push(result.length);
+    result += text;
   }
   return result;
+}
+
+/** Returns word indices whose leading boundary is strictly inside a fitting bracket pair. */
+function bracketedWordStarts(text: string, starts: number[], maxLength: number): Set<number> {
+  const inside = new Set<number>();
+  if (!KANA_REGEX.test(text)) return inside;
+
+  const spans = findBracketSpans(text, maxLength).sort(([a], [b]) => a - b);
+  let index = 0;
+  for (const [start, end] of spans) {
+    for (; index < starts.length; index++) {
+      const offset = starts[index] as number;
+      if (offset >= end) break;
+      if (start < offset) inside.add(index);
+    }
+  }
+  return inside;
 }
 
 function gapBetween(previous: Word, next: Word): number {
@@ -135,7 +155,13 @@ function shouldCutAfterJapaneseComma(group: Group, previous: Word, gap: number):
 }
 
 /** Step 2: cuts the words at long gaps and sentence ends. */
-function cutIntoGroups(words: Word[]): Group[] {
+function cutIntoGroups(words: Word[], maxLength: number): Group[] {
+  const starts: number[] = [];
+  const text = joinTexts(
+    words.map((word) => word.text),
+    starts,
+  );
+  const insideBrackets = bracketedWordStarts(text, starts, maxLength);
   const groups: Group[] = [];
   let current: Group = [];
   for (const [index, word] of words.entries()) {
@@ -145,9 +171,10 @@ function cutIntoGroups(words: Word[]): Group[] {
       if (
         gap >= CUT_GAP_MS ||
         (previous.speaker && word.speaker && previous.speaker !== word.speaker) ||
-        (SENTENCE_END_REGEX.test(previous.text) &&
-          !continuesQuoteAt(previous.text, words, index)) ||
-        shouldCutAfterJapaneseComma(current, previous, gap)
+        (!insideBrackets.has(index) &&
+          ((SENTENCE_END_REGEX.test(previous.text) &&
+            !continuesQuoteAt(previous.text, words, index)) ||
+            shouldCutAfterJapaneseComma(current, previous, gap)))
       ) {
         groups.push(current);
         current = [];
@@ -164,14 +191,16 @@ interface Limits {
   maxDurationMs: number;
 }
 
-function exceedsLimits(group: Group, limits: Limits): boolean {
-  const text = joinTexts(group.map((w) => w.text));
-  const maxLength =
-    limits.maxLength ?? (isCjkText(text) ? DEFAULT_MAX_LENGTH_CJK : DEFAULT_MAX_LENGTH_LATIN);
+function exceedsLimits(
+  group: Group,
+  text: string,
+  maxLength: number,
+  maxDurationMs: number,
+): boolean {
   const first = group[0];
   const last = group[group.length - 1];
   if (!first || !last) return false;
-  return text.length > maxLength || last.endMs - first.startMs > limits.maxDurationMs;
+  return text.length > maxLength || last.endMs - first.startMs > maxDurationMs;
 }
 
 /** Scores the split before `group[j]`; larger tuples are better (compared in order). */
@@ -180,6 +209,7 @@ function splitScore(
   j: number,
   leftLength: number,
   totalLength: number,
+  outsideBrackets: boolean,
   atPhraseBoundary: boolean,
   atWordBoundary: boolean,
   continuesQuote: boolean,
@@ -195,6 +225,7 @@ function splitScore(
   }
   return [
     inMiddle,
+    outsideBrackets ? 1 : 0,
     punctuation,
     atPhraseBoundary ? 1 : 0,
     atWordBoundary ? 1 : 0,
@@ -224,9 +255,18 @@ function segmentStarts(segments: string[]): Set<number> {
 
 /** Step 3: splits a group in two until each part satisfies the limits. */
 function splitToLimits(group: Group, limits: Limits): Group[] {
-  if (group.length <= 1 || !exceedsLimits(group, limits)) return [group];
+  if (group.length <= 1) return [group];
 
-  const text = joinTexts(group.map((w) => w.text));
+  const starts: number[] = [];
+  const text = joinTexts(
+    group.map((w) => w.text),
+    starts,
+  );
+  const maxLength =
+    limits.maxLength ?? (isCjkText(text) ? DEFAULT_MAX_LENGTH_CJK : DEFAULT_MAX_LENGTH_LATIN);
+  if (!exceedsLimits(group, text, maxLength, limits.maxDurationMs)) return [group];
+
+  const insideBrackets = bracketedWordStarts(text, starts, maxLength);
   const wordBoundaries = segmentStarts(splitIntoWordSegments(text));
   const phraseBoundaries = segmentStarts(splitIntoPhraseSegments(text));
 
@@ -239,6 +279,7 @@ function splitToLimits(group: Group, limits: Limits): Group[] {
       j,
       leftText.length,
       text.length,
+      !insideBrackets.has(j),
       !continuesQuote && phraseBoundaries.has(leftText.length),
       wordBoundaries.has(leftText.length),
       continuesQuote,
@@ -302,7 +343,10 @@ export function buildEntriesFromWords(
   const timedGroups: TimedGroup[] = [];
   for (const [chunkIndex, chunk] of chunks.entries()) {
     const offsetMs = toMs(chunk.offsetSeconds);
-    for (const cut of cutIntoGroups(prepareWords(chunk.words))) {
+    for (const cut of cutIntoGroups(
+      prepareWords(chunk.words),
+      limits.maxLength ?? DEFAULT_MAX_LENGTH_CJK,
+    )) {
       const groups = options?.noLimits ? [cut] : splitToLimits(cut, limits);
       for (const group of groups) {
         const first = group[0] as Word;
