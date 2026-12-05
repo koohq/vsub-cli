@@ -402,6 +402,8 @@ vsub video.mp4 -t ja --burn --burn-position top --burn-font-size large
 vsub burn video.mp4 video.ja.srt --burn-position top --burn-font-size 28 -o video.subbed.mp4
 ```
 
+焼き込んだ動画には、元の音声トラックすべてと章が残り、`.mp4`・`.m4v` の出力ではカバー画像も残ります。元の字幕トラックは、焼き込んだ字幕と重ならないように残しません（残したいときは `vsub embed` を使います）。これらのトラックを出力に残せないときは、警告を出して、FFmpeg が既定で選ぶ映像 1 本・音声 1 本で焼き込みます。
+
 ### 6. 字幕トラックの高速な埋め込み（`--embed` と `vsub embed`）
 映像も音声も再エンコードせずに、表示を切り替えられる字幕トラックとして動画に埋め込みます（FFmpeg のストリームコピーを使うので、劣化がなく数秒で終わります）。
 ```bash

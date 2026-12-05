@@ -612,7 +612,10 @@ describe("ffmpeg.ts", () => {
       mockExeca.mockReset();
       vi.spyOn(fs, "existsSync").mockReturnValue(true);
     });
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+      mockExeca.mockReset();
+      vi.restoreAllMocks();
+    });
 
     describe.each(["burn", "embed"] as const)("%s", (mode) => {
       const run = (video: string, subtitle: string, lang: string) =>
@@ -622,9 +625,7 @@ describe("ffmpeg.ts", () => {
 
       it.each(["ja", "en"])("preserves external failure details (%s)", async (lang) => {
         const detail = "test codec failed: invalid stream\nraw detail";
-        if (mode === "embed") {
-          mockExeca.mockRejectedValueOnce(new Error("initial embedding failed"));
-        }
+        mockExeca.mockRejectedValueOnce(new Error("initial FFmpeg call failed"));
         mockExeca.mockRejectedValueOnce(new Error(detail));
         const prefix =
           lang === "en"
@@ -706,29 +707,156 @@ describe("ffmpeg.ts", () => {
       ).rejects.toThrow(/Specified subtitle file not found/);
     });
 
-    it("should execute ffmpeg with subtitles filter and correct video/audio codecs", async () => {
-      vi.spyOn(fs, "existsSync").mockReturnValue(true);
-      vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined as unknown as string);
-      mockExeca.mockResolvedValueOnce({ stdout: "" });
+    describe("FFmpeg invocations", () => {
+      const video = path.resolve("input", "video.mp4");
+      const subtitle = path.resolve("sub.srt");
+      const filter = buildSubtitlesFilter(subtitle);
+      const encode = ["-crf", "23", "-preset", "medium", "-c:a", "copy"];
+      const success = { stdout: "" };
+      const firstError = new Error("could not copy an audio track");
+      const warn = vi.fn();
+      let stderr: ReturnType<typeof vi.spyOn>;
 
-      const result = await burnSubtitlesToVideo("video.mp4", "sub.srt", "out.mp4", {
-        ffmpegPath: "ffmpeg",
-        verbose: false,
+      beforeEach(() => {
+        mockExeca.mockReset();
+        warn.mockClear();
+        vi.spyOn(fs, "existsSync").mockReturnValue(true);
+        stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+      });
+      afterEach(() => {
+        mockExeca.mockReset();
+        vi.restoreAllMocks();
       });
 
-      expect(mockExeca).toHaveBeenCalledTimes(1);
-      const call = mockExeca.mock.calls[0];
-      expect(call).toBeDefined();
-      const [cmd, args] = call as [string, string[]];
-      expect(cmd).toBe("ffmpeg");
-      expect(args).toContain("-i");
-      expect(args).toContain("-vf");
-      expect(args).toContain("-c:v");
-      expect(args).toContain("libx264");
-      expect(args).toContain("-c:a");
-      expect(args).toContain("copy");
-      expect(args).toContain("-y");
-      expect(result).toContain("out.mp4");
+      it.each([
+        ["mp4", true, true],
+        ["M4V", true, true],
+        ["mov", false, true],
+        ["mkv", false, false],
+        ["avi", false, false],
+      ])("maps only the supported streams for %s output", async (extension, covers, timescale) => {
+        const output = path.resolve("output", `out.${extension}`);
+        mockExeca.mockResolvedValueOnce(success);
+
+        await expect(burnSubtitlesToVideo(video, subtitle, output, { warn })).resolves.toBe(output);
+        expect(mockExeca).toHaveBeenCalledExactlyOnceWith("ffmpeg", [
+          "-i",
+          video,
+          "-filter_complex",
+          `[0:V:0]${filter}[v]`,
+          "-map",
+          "[v]",
+          "-map",
+          "0:a?",
+          ...(covers ? ["-map", "0:v?", "-map", "-0:V", "-c:v", "copy"] : []),
+          "-c:v:0",
+          "libx264",
+          "-pix_fmt:v:0",
+          "yuv420p",
+          ...encode,
+          ...(timescale ? ["-movie_timescale", "1000"] : []),
+          "-y",
+          output,
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        {
+          extension: "mp4",
+          lang: "en",
+          verbose: true,
+          callback: true,
+          timescale: true,
+          warning:
+            "Could not keep all the tracks of video.mp4 in out.mp4; burned with only the video and audio tracks FFmpeg selects by default.",
+        },
+        {
+          extension: "mkv",
+          lang: "ja",
+          verbose: false,
+          callback: true,
+          timescale: false,
+          warning:
+            "元の動画「video.mp4」のトラックをすべては「out.mkv」に残せなかったため、FFmpeg が既定で選ぶ映像と音声のトラックだけで焼き込みました。",
+        },
+        {
+          extension: "mov",
+          lang: "en",
+          verbose: false,
+          callback: false,
+          timescale: true,
+          warning:
+            "Could not keep all the tracks of video.mp4 in out.mov; burned with only the video and audio tracks FFmpeg selects by default.",
+        },
+      ])(
+        "retries and warns for $extension output in $lang",
+        async ({ extension, lang, verbose, callback, timescale, warning }) => {
+          const output = path.resolve("output", `out.${extension}`);
+          mockExeca.mockRejectedValueOnce(firstError).mockResolvedValueOnce(success);
+          const retry = [
+            "-i",
+            video,
+            "-vf",
+            filter,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            ...encode,
+            "-sn",
+            ...(timescale ? ["-movie_timescale", "1000"] : []),
+            "-y",
+            output,
+          ];
+
+          await expect(
+            burnSubtitlesToVideo(video, subtitle, output, {
+              lang,
+              verbose,
+              warn: callback ? warn : undefined,
+            }),
+          ).resolves.toBe(output);
+          expect(mockExeca).toHaveBeenCalledTimes(2);
+          expect(mockExeca).toHaveBeenNthCalledWith(2, "ffmpeg", retry);
+          expect(warn.mock.calls).toEqual(callback ? [[warning]] : []);
+          expect(stderr.mock.calls).toEqual(
+            verbose
+              ? [
+                  [`[ffmpeg] Burning subtitles: ffmpeg ${mockExeca.mock.calls[0]?.[1]?.join(" ")}`],
+                  [`[ffmpeg] Burning with all the original tracks failed: ${firstError.message}`],
+                  [
+                    `[ffmpeg] Retrying with FFmpeg's default stream selection: ffmpeg ${retry.join(" ")}`,
+                  ],
+                ]
+              : callback
+                ? []
+                : [[warning]],
+          );
+        },
+      );
+
+      it("reports the retry failure without warning", async () => {
+        mockExeca
+          .mockRejectedValueOnce(firstError)
+          .mockRejectedValueOnce(new Error("retry failed"));
+        await expect(burnSubtitlesToVideo(video, subtitle, "out.mp4", { warn })).rejects.toThrow(
+          "Failed to burn subtitles into video with FFmpeg: retry failed",
+        );
+        expect(mockExeca).toHaveBeenCalledTimes(2);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it("checks the retry output before warning", async () => {
+        const output = path.resolve("out.mp4");
+        vi.spyOn(fs, "existsSync").mockImplementation((file) => file !== output);
+        mockExeca.mockRejectedValueOnce(firstError).mockResolvedValueOnce(success);
+        await expect(burnSubtitlesToVideo(video, subtitle, output, { warn })).rejects.toThrow(
+          /output file/i,
+        );
+        expect(mockExeca).toHaveBeenCalledTimes(2);
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
 
     it("should pass force_style with Alignment and FontSize when position and fontSize are specified", async () => {
@@ -745,9 +873,9 @@ describe("ffmpeg.ts", () => {
       const call = mockExeca.mock.calls[0];
       expect(call).toBeDefined();
       const [, args] = call as [string, string[]];
-      const vfIndex = args.indexOf("-vf");
-      expect(vfIndex).toBeGreaterThanOrEqual(0);
-      const filterArg = args[vfIndex + 1];
+      const filterIndex = args.indexOf("-filter_complex");
+      expect(filterIndex).toBeGreaterThanOrEqual(0);
+      const filterArg = args[filterIndex + 1];
       expect(filterArg).toContain("force_style='Alignment=6,FontSize=30'");
     });
 
@@ -762,8 +890,8 @@ describe("ffmpeg.ts", () => {
 
       const call = mockExeca.mock.calls[0];
       const [, args] = call as [string, string[]];
-      const vfIndex = args.indexOf("-vf");
-      const filterArg = args[vfIndex + 1];
+      const filterIndex = args.indexOf("-filter_complex");
+      const filterArg = args[filterIndex + 1];
       expect(filterArg).toContain("force_style='FontSize=24'");
     });
   });

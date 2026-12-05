@@ -575,6 +575,7 @@ export interface BurnSubtitlesOptions {
   position?: BurnPosition | string | undefined;
   fontSize?: number | string | undefined;
   lang?: string | undefined;
+  warn?: ((message: string) => void) | undefined;
 }
 
 /**
@@ -617,38 +618,74 @@ export async function burnSubtitlesToVideo(
     lang: options?.lang,
   });
 
+  const extension = path.extname(resolvedOutput).toLowerCase();
+  const keepCover = extension === ".mp4" || extension === ".m4v";
+  const inputs = ["-i", resolvedVideo];
+  const encodeArgs = ["-crf", "23", "-preset", "medium", "-c:a", "copy"];
+  // Bound QuickTime chapter durations to the 32-bit range.
+  const timescaleArgs = keepCover || extension === ".mov" ? ["-movie_timescale", "1000"] : [];
+  const outputArgs = [...timescaleArgs, "-y", resolvedOutput];
   const ffmpegArgs = [
-    "-i",
-    resolvedVideo,
+    ...inputs,
+    "-filter_complex",
+    `[0:V:0]${filterString}[v]`,
+    "-map",
+    "[v]",
+    "-map",
+    "0:a?",
+    // Remove ordinary video streams from the direct mapping, keeping attached pictures.
+    ...(keepCover ? ["-map", "0:v?", "-map", "-0:V", "-c:v", "copy"] : []),
+    "-c:v:0",
+    "libx264",
+    "-pix_fmt:v:0",
+    "yuv420p",
+    ...encodeArgs,
+    ...outputArgs,
+  ];
+  const retryArgs = [
+    ...inputs,
     "-vf",
     filterString,
     "-c:v",
     "libx264",
     "-pix_fmt",
     "yuv420p",
-    "-crf",
-    "23",
-    "-preset",
-    "medium",
-    "-c:a",
-    "copy",
-    "-y",
-    resolvedOutput,
+    ...encodeArgs,
+    "-sn",
+    ...outputArgs,
   ];
 
   if (verbose) {
     console.error(`[ffmpeg] Burning subtitles: ${ffmpegPath} ${ffmpegArgs.join(" ")}`);
   }
 
+  let retried = false;
   try {
-    await execa(ffmpegPath, ffmpegArgs);
+    try {
+      await execa(ffmpegPath, ffmpegArgs);
+    } catch (error) {
+      if (verbose) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(`[ffmpeg] Burning with all the original tracks failed: ${detail}`);
+        console.error(
+          `[ffmpeg] Retrying with FFmpeg's default stream selection: ${ffmpegPath} ${retryArgs.join(" ")}`,
+        );
+      }
+      await execa(ffmpegPath, retryArgs);
+      retried = true;
+    }
   } catch (error) {
-    const errMessage = error instanceof Error ? error.message : String(error);
-    throw new Error(m.burnFailed(errMessage));
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(m.burnFailed(detail));
   }
 
   if (!fs.existsSync(resolvedOutput)) {
     throw new Error(m.burnNoOutput(resolvedOutput));
+  }
+
+  if (retried) {
+    const warn = options?.warn ?? console.error;
+    warn(m.burnOriginalTracksWarning(path.basename(resolvedVideo), path.basename(resolvedOutput)));
   }
 
   return resolvedOutput;

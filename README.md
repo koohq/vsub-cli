@@ -400,6 +400,8 @@ vsub video.mp4 -t ja --burn --burn-position top --burn-font-size large
 vsub burn video.mp4 video.ja.srt --burn-position top --burn-font-size 28 -o video.subbed.mp4
 ```
 
+The burned video keeps all of the original audio tracks and the chapters, and `.mp4` and `.m4v` output also keeps the cover art. The original subtitle tracks are dropped so that they do not overlap the burned subtitles (use `vsub embed` to keep them). If FFmpeg cannot keep all of these tracks in the output, vsub warns and burns with FFmpeg's default selection of one video and one audio track.
+
 ### 6. Fast Soft Subtitle Embedding (`--embed` & `vsub embed`)
 Embed subtitles into video containers as toggleable subtitle tracks without re-encoding video or audio (lossless & completes in seconds via FFmpeg stream copy):
 ```bash

@@ -2947,10 +2947,13 @@ describe("pipeline.ts", () => {
   });
 
   describe("processMediaPipeline burn subtitles mode (--burn)", () => {
-    it("should pass burnPosition and burnFontSize to burnSubtitlesToVideo", async () => {
-      const mediaFile = path.join(tempDir, "sample_burn.mp4");
+    let mediaFile: string;
+    let cacheDir: string;
+
+    beforeEach(() => {
+      mediaFile = path.join(tempDir, "sample_burn.mp4");
       fs.writeFileSync(mediaFile, "dummy video data");
-      const cacheDir = path.join(tempDir, "cache");
+      cacheDir = path.join(tempDir, "cache");
 
       saveTranscriptionCache(
         mediaFile,
@@ -2968,16 +2971,43 @@ describe("pipeline.ts", () => {
         },
         cacheDir,
       );
+    });
 
-      const result = await processMediaPipeline({
+    const runBurn = (options: Partial<Parameters<typeof processMediaPipeline>[0]>) =>
+      processMediaPipeline({
         mediaFile,
         targetLang: "ja",
         noTranslate: true,
         burn: true,
-        burnPosition: "top",
-        burnFontSize: "large",
         cacheDir,
+        ...options,
       });
+
+    it.each([false, true])(
+      "reports the prefixed burn fallback warning (verbose: %s)",
+      async (verbose) => {
+        const spinner = ui.createSpinner("", { isSilent: true });
+        const warn = vi.spyOn(spinner, "warn");
+        vi.spyOn(ui, "createSpinner").mockReturnValue(spinner);
+        const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+        const message = "Burned using FFmpeg's default stream selection.";
+        const prefixed = `[2/3] ${message}`;
+        vi.mocked(burnSubtitlesToVideo).mockImplementationOnce(
+          async (_video, _subtitle, output, options) => {
+            options?.warn?.(message);
+            fs.writeFileSync(output, "dummy video output");
+            return output;
+          },
+        );
+        await runBurn({ verbose, logPrefix: "[2/3]" });
+        const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
+        expect(lines.filter((line) => line.includes(message))).toEqual(verbose ? [prefixed] : []);
+        expect(warn.mock.calls).toEqual(verbose ? [] : [[prefixed]]);
+      },
+    );
+
+    it("should pass burnPosition and burnFontSize to burnSubtitlesToVideo", async () => {
+      const result = await runBurn({ burnPosition: "top", burnFontSize: "large" });
 
       const burntFile = result.outputFiles.find((f) => f.endsWith(".subbed.mp4"));
       expect(burntFile).toBeDefined();

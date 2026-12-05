@@ -1348,6 +1348,7 @@ export function createProgram(): Command {
             position: options.burnPosition ?? rawConfig.burnPosition,
             fontSize: options.burnFontSize ?? rawConfig.burnFontSize,
             lang,
+            warn: (message) => showSpinnerNotice(spinner, verbose, "warn", message),
           });
           spinner.succeed(i18n.pipeline.burnDone);
 

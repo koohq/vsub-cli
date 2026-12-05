@@ -969,6 +969,7 @@ export async function processMediaPipeline(
               position: options.burnPosition ?? rawConfig.burnPosition,
               fontSize: options.burnFontSize ?? rawConfig.burnFontSize,
               lang,
+              warn: (message) => showSpinnerNotice(spinner, verbose, "warn", `${prefix}${message}`),
             });
 
             outputFiles.push(burntVideoPath);

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execa } from "execa";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type BurnPosition, buildSubtitlesFilter, burnSubtitlesToVideo } from "./ffmpeg.js";
 import { REAL_PROCESS_TEST_TIMEOUT_MS } from "./test-support/real-process-timeout.js";
 
@@ -149,7 +149,9 @@ describe.skipIf(!hasFfmpeg)("subtitles filter with real ffmpeg", () => {
         );
         expect(createVideoResult.exitCode).toBe(0);
 
-        const result = await burnSubtitlesToVideo(videoPath, srtPath, outPath);
+        const warn = vi.fn();
+        const result = await burnSubtitlesToVideo(videoPath, srtPath, outPath, { warn });
+        expect(warn).not.toHaveBeenCalled();
         expect(result).toBe(outPath);
         expect(fs.existsSync(outPath)).toBe(true);
       },

@@ -259,6 +259,8 @@ export const ja: typeof en = {
     subtitleNotFound: (path: string) => `指定された字幕ファイルが見つかりません: ${path}`,
     burnNotVideo: (name: string, supported: string) =>
       `動画ファイル以外の形式には字幕を焼き込めません: ${name}（対応する動画の形式: ${supported}）`,
+    burnOriginalTracksWarning: (video: string, output: string) =>
+      `元の動画「${video}」のトラックをすべては「${output}」に残せなかったため、FFmpeg が既定で選ぶ映像と音声のトラックだけで焼き込みました。`,
     burnFailed: (detail: string) => `FFmpeg で動画に字幕を焼き込めませんでした: ${detail}`,
     burnNoOutput: (path: string) =>
       `字幕を焼き込めませんでした: 出力ファイルが作られませんでした（${path}）`,

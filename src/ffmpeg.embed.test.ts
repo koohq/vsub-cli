@@ -3,35 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { execa } from "execa";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { type EmbedSubtitlesOptions, embedSubtitlesToVideo, resolveFfprobePath } from "./ffmpeg.js";
+import { type EmbedSubtitlesOptions, embedSubtitlesToVideo } from "./ffmpeg.js";
+import {
+  canProbeVideo,
+  chapterTimes,
+  isAvailable,
+  type ProbeResult,
+  probe,
+} from "./test-support/ffprobe.js";
 import { REAL_PROCESS_TEST_TIMEOUT_MS } from "./test-support/real-process-timeout.js";
 
 const ffmpeg = "ffmpeg";
-const ffprobe = resolveFfprobePath(ffmpeg);
-
-async function isAvailable(executable: string): Promise<boolean> {
-  try {
-    await execa(executable, ["-version"]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const toolsAvailable = (await Promise.all([isAvailable(ffmpeg), isAvailable(ffprobe)])).every(
-  Boolean,
-);
-
-interface ProbeResult {
-  streams: Array<{
-    codec_type: string;
-    codec_name: string;
-    tags?: { language?: string; title?: string; filename?: string; mimetype?: string };
-    disposition: { default: number };
-  }>;
-  chapters: Array<{ start_time: string; end_time: string; tags: { title: string } }>;
-  format: { duration: string; tags?: { title?: string } };
-}
+const toolsAvailable = (await Promise.all([isAvailable(ffmpeg), canProbeVideo()])).every(Boolean);
 
 describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
   let tempDir: string | undefined;
@@ -233,30 +216,8 @@ describe.skipIf(!toolsAvailable)("embedding with real ffmpeg", () => {
     return probe(outputPath);
   }
 
-  async function probe(file: string): Promise<ProbeResult> {
-    const { stdout } = await execa(ffprobe, [
-      "-v",
-      "error",
-      "-show_streams",
-      "-show_chapters",
-      "-show_format",
-      "-of",
-      "json",
-      file,
-    ]);
-    return JSON.parse(stdout) as ProbeResult;
-  }
-
   function subtitleStreams({ streams }: ProbeResult) {
     return streams.filter((stream) => stream.codec_type === "subtitle");
-  }
-
-  function chapterTimes({ chapters }: ProbeResult) {
-    return chapters.map((chapter) => [
-      Math.round(Number(chapter.start_time) * 1000),
-      Math.round(Number(chapter.end_time) * 1000),
-      chapter.tags.title,
-    ]);
   }
 
   const quickTimeChapterTrack = expect.objectContaining({

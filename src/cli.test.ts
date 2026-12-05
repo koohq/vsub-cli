@@ -14,7 +14,12 @@ import {
 } from "./cache.js";
 import { createProgram } from "./cli.js";
 import { DEFAULT_GEMINI_MODEL, ensureApiKeys, getConfig, saveGlobalConfig } from "./config.js";
-import { checkFfmpeg, embedSubtitlesToVideo, probeVideoChapters } from "./ffmpeg.js";
+import {
+  burnSubtitlesToVideo,
+  checkFfmpeg,
+  embedSubtitlesToVideo,
+  probeVideoChapters,
+} from "./ffmpeg.js";
 import { getI18n } from "./i18n/index.js";
 import { runInitWizard } from "./init.js";
 import {
@@ -359,27 +364,37 @@ describe("CLI integration harness", () => {
     }
   });
 
-  it.each([false, true])("reports the embed fallback warning (verbose: %s)", async (verbose) => {
-    const spinner = ui.createSpinner("", { isSilent: true });
-    const warn = vi.spyOn(spinner, "warn");
-    const create = vi.spyOn(ui, "createSpinner").mockReturnValue(spinner);
-    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
-    const message = "Only the new subtitle tracks were embedded.";
-    vi.mocked(embedSubtitlesToVideo).mockImplementationOnce(
-      async (_video, _tracks, output, options) => {
+  describe.each([
+    {
+      command: "embed",
+      operation: embedSubtitlesToVideo,
+      message: "Only the new subtitle tracks were embedded.",
+    },
+    {
+      command: "burn",
+      operation: burnSubtitlesToVideo,
+      message: "Burned using FFmpeg's default stream selection.",
+    },
+  ])("$command fallback", ({ command, operation, message }) => {
+    it.each([false, true])("reports the warning (verbose: %s)", async (verbose) => {
+      const spinner = ui.createSpinner("", { isSilent: true });
+      const warn = vi.spyOn(spinner, "warn");
+      const create = vi.spyOn(ui, "createSpinner").mockReturnValue(spinner);
+      const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(operation).mockImplementationOnce(async (_video, _subtitles, output, options) => {
         options?.warn?.(message);
         return output;
-      },
-    );
-    try {
-      await runCli("embed", dummyVideoPath, dummySrtPath, ...(verbose ? ["--verbose"] : []));
-      const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
-      expect(lines.filter((line) => line.includes(message))).toEqual(verbose ? [message] : []);
-      expect(warn.mock.calls).toEqual(verbose ? [] : [[message]]);
-    } finally {
-      stderr.mockRestore();
-      create.mockRestore();
-    }
+      });
+      try {
+        await runCli(command, dummyVideoPath, dummySrtPath, ...(verbose ? ["--verbose"] : []));
+        const lines = stderr.mock.calls.map(([line]) => stripVTControlCharacters(String(line)));
+        expect(lines.filter((line) => line.includes(message))).toEqual(verbose ? [message] : []);
+        expect(warn.mock.calls).toEqual(verbose ? [] : [[message]]);
+      } finally {
+        stderr.mockRestore();
+        create.mockRestore();
+      }
+    });
   });
 
   it("passes the configured display language to FFmpeg", async () => {

@@ -252,6 +252,8 @@ export const en = {
     subtitleNotFound: (path: string) => `Specified subtitle file not found: ${path}`,
     burnNotVideo: (name: string, supported: string) =>
       `Cannot burn subtitles into a non-video file: ${name} (supported video formats: ${supported})`,
+    burnOriginalTracksWarning: (video: string, output: string) =>
+      `Could not keep all the tracks of ${video} in ${output}; burned with only the video and audio tracks FFmpeg selects by default.`,
     burnFailed: (detail: string) => `Failed to burn subtitles into video with FFmpeg: ${detail}`,
     burnNoOutput: (path: string) =>
       `Failed to burn subtitles: Output file was not created at ${path}`,
