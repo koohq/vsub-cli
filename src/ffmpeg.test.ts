@@ -742,13 +742,15 @@ describe("ffmpeg.ts", () => {
         expect(mockExeca).toHaveBeenCalledExactlyOnceWith("ffmpeg", [
           "-i",
           video,
+          // FFmpeg before 9 lets a negative map on input 0 disable "-map [v]".
+          ...(covers ? ["-i", video] : []),
           "-filter_complex",
           `[0:V:0]${filter}[v]`,
           "-map",
           "[v]",
           "-map",
           "0:a?",
-          ...(covers ? ["-map", "0:v?", "-map", "-0:V", "-c:v", "copy"] : []),
+          ...(covers ? ["-map", "1:v?", "-map", "-1:V", "-c:v", "copy"] : []),
           "-c:v:0",
           "libx264",
           "-pix_fmt:v:0",

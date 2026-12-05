@@ -627,6 +627,9 @@ export async function burnSubtitlesToVideo(
   const outputArgs = [...timescaleArgs, "-y", resolvedOutput];
   const ffmpegArgs = [
     ...inputs,
+    // Attached pictures come from a second copy of the input: before FFmpeg 9, a negative
+    // map on input 0 also disables "-map [v]" when the main video is stream 0.
+    ...(keepCover ? inputs : []),
     "-filter_complex",
     `[0:V:0]${filterString}[v]`,
     "-map",
@@ -634,7 +637,7 @@ export async function burnSubtitlesToVideo(
     "-map",
     "0:a?",
     // Remove ordinary video streams from the direct mapping, keeping attached pictures.
-    ...(keepCover ? ["-map", "0:v?", "-map", "-0:V", "-c:v", "copy"] : []),
+    ...(keepCover ? ["-map", "1:v?", "-map", "-1:V", "-c:v", "copy"] : []),
     "-c:v:0",
     "libx264",
     "-pix_fmt:v:0",
