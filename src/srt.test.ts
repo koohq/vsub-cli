@@ -373,11 +373,21 @@ Second entry
     });
 
     it.each([
-      ["「你好！」我们出发吧。", 7, ["「你好！", "」我们出发吧。"]],
-      ["「안녕！」그럼가자。", 6, ["「안녕！", "」그럼가자。"]],
-    ])("preserves existing sentence boundaries without kana in %s", (text, maxLength, lines) => {
-      expect(reflow(text, maxLength).map((entry) => entry.text)).toEqual(lines);
-    });
+      ["「你好！」我们出发吧。", 7, ["「你好！」", "我们出发吧。"]],
+      ["「안녕！」그럼가자。", 6, ["「안녕！」", "그럼가자。"]],
+      [
+        "他问：「你去哪里？」我说：「我去学校。」然后我们一起走了。",
+        14,
+        ["他问：「你去哪里？」", "我说：「我去学校。」", "然后我们一起走了。"],
+      ],
+    ])(
+      "keeps closing brackets with their sentence without kana in %s",
+      (text, maxLength, lines) => {
+        const actualLines = reflow(text, maxLength).map((entry) => entry.text);
+        expect(actualLines).toEqual(lines);
+        expect(actualLines.join("")).toBe(text);
+      },
+    );
 
     it.each([
       { text: "駅前のお店で価格を調べる", maxLength: 7, lines: ["駅前のお店で", "価格を調べる"] },

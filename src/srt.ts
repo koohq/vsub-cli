@@ -23,7 +23,7 @@ const QUOTE_END_REGEX = new RegExp(
   `(?:[？！?!]${CLOSING_BRACKET}*|[。．]${CLOSING_BRACKET}+)$`,
   "u",
 );
-const JAPANESE_SENTENCE_BOUNDARY_REGEX = new RegExp(
+const CJK_SENTENCE_BOUNDARY_REGEX = new RegExp(
   `(?<=[。！？]${CLOSING_BRACKET}*)(?!${CLOSING_BRACKET})`,
   "u",
 );
@@ -475,11 +475,9 @@ function splitTextIntoSentences(text: string, maxLength: number, isCjk: boolean)
     }
 
     const hasKana = isCjk && KANA_REGEX.test(line);
-    const sentenceRegex = hasKana
-      ? JAPANESE_SENTENCE_BOUNDARY_REGEX
-      : isCjk
-        ? /(?<=[。！？])/
-        : /(?<=[.!?])\s+(?=[A-Z0-9"'\p{Lu}])/u;
+    const sentenceRegex = isCjk
+      ? CJK_SENTENCE_BOUNDARY_REGEX
+      : /(?<=[.!?])\s+(?=[A-Z0-9"'\p{Lu}])/u;
     const sentences = line.split(sentenceRegex);
     const rawSentences = (hasKana ? joinQuoteContinuations(sentences) : sentences)
       .map((s) => s.trim())
