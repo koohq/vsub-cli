@@ -292,6 +292,7 @@ const sttSnapshot = [
   "fish-audio/transcribe-1-pro",
   "assemblyai/universal-3-5-pro",
   "meta/muse-voice-transcribe-1.0",
+  "microsoft/mai-transcribe-2.5",
   "microsoft/mai-transcribe-2",
   "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b",
   "mistralai/voxtral-small-24b-2507-stt",
@@ -595,6 +596,11 @@ describe("catalog fetching without real services", () => {
 });
 
 describe("four-provider watcher", () => {
+  it("keeps ElevenLabs Scribe v2 known after changing the OpenRouter STT default", () => {
+    expect(DEFAULT_OPENROUTER_STT_MODEL).not.toBe("elevenlabs/scribe-v2");
+    expect(watcher.KNOWN_OPENROUTER_STT_MODELS.has("elevenlabs/scribe-v2")).toBe(true);
+  });
+
   it("starts with zero new models and default notifications for the ticket snapshots", async () => {
     const ctx = setupWatcher();
     const snapshots = [
@@ -607,7 +613,7 @@ describe("four-provider watcher", () => {
       ctx.fetchers[i]?.mockResolvedValue(success(p.provider, snapshots[i] ?? []));
     });
     const results = await runModelWatcher(ctx.options);
-    expect(results.map((r) => r.detectedModels.length)).toEqual([18, 2, 16, 31]);
+    expect(results.map((r) => r.detectedModels.length)).toEqual([18, 2, 16, 32]);
     for (const result of results) {
       expect(result.newModels).toEqual([]);
       expect(result.defaultNotifications).toEqual([]);

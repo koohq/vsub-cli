@@ -156,6 +156,7 @@ export async function runBatchPipeline(options: BatchPipelineOptions): Promise<B
       sttProvider: options.sttProvider,
       sttModel: options.sttModel,
       groqModel: options.groqModel,
+      diarize: options.diarize,
     },
     lang,
   );

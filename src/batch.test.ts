@@ -540,7 +540,12 @@ describe("batch.ts", () => {
         ])(
           "checks diarize before requesting keys ($cached -> $requested)",
           async ({ cached, requested }) => {
-            cacheTranscription(dummyFile, { ...options, diarize: cached });
+            const cachedModel = cached ? "elevenlabs/scribe-v2" : "microsoft/mai-transcribe-2.5";
+            cacheTranscription(
+              dummyFile,
+              { ...options, diarize: cached },
+              sttProvider === "openrouter" ? { model: cachedModel } : {},
+            );
             vi.mocked(configModule.getConfig).mockReturnValue({
               ffmpegPath: "ffmpeg",
               groqApiKey: "",
@@ -648,7 +653,10 @@ describe("batch.ts", () => {
           const output = stripVTControlCharacters(log.mock.calls.flat().join("\n"));
           const hint = "Transcribing with Groq because VSUB_OPENROUTER_API_KEY is not set";
           if (cached) expect(output).not.toContain(hint);
-          else expect(output).toContain(hint);
+          else
+            expect(output).toContain(
+              `${hint}. The default is now OpenRouter (microsoft/mai-transcribe-2.5).`,
+            );
         },
       );
 
@@ -884,6 +892,32 @@ describe("batch.ts", () => {
         vi.spyOn(console, "error").mockImplementation(() => {});
         vi.spyOn(console, "warn").mockImplementation(() => {});
       });
+
+      it.each([
+        [true, "elevenlabs/scribe-v2"],
+        [false, "microsoft/mai-transcribe-2.5"],
+      ] as const)(
+        "transcribes with the OpenRouter default when diarize is %s",
+        async (diarize, model) => {
+          const config = { ...configModule.getConfig(), openrouterApiKey: "test-key" };
+          vi.mocked(configModule.getConfig).mockReturnValue(config);
+          vi.mocked(configModule.ensureApiKeys).mockResolvedValue(config);
+
+          const summary = await runBatchPipeline({
+            targets: [path.join(tempDir, "ep1.mp4")],
+            sttProvider: "openrouter",
+            diarize,
+            noTranslate: true,
+            cacheDir: path.join(tempDir, "cache"),
+          });
+
+          expect(summary.succeededCount).toBe(1);
+          const callOptions = vi.mocked(transcriberModule.transcribeAudioSegments).mock
+            .calls[0]?.[4];
+          expect(callOptions?.model).toBe(model);
+          expect(callOptions?.diarize).toBe(diarize ? true : undefined);
+        },
+      );
 
       it("should fail only unsupported containers before API calls and process other files", async () => {
         const summary = await runBatchPipeline({

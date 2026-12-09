@@ -6,17 +6,17 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
-A fast, resilient CLI tool that extracts and optimizes audio from video or audio files, transcribes speech via **OpenRouter (ElevenLabs Scribe v2, default)** or **Groq (`whisper-large-v3-turbo`)**, and generates multilingual subtitles, transcripts, chapters, and summaries via **Google Gemini directly (`gemini-3.8-flash`) or through OpenRouter (`google/gemini-3.8-flash`)**.
+A fast, resilient CLI tool that extracts and optimizes audio from video or audio files, transcribes speech via **OpenRouter (MAI-Transcribe 2.5, default)** or **Groq (`whisper-large-v3-turbo`)**, and generates multilingual subtitles, transcripts, chapters, and summaries via **Google Gemini directly (`gemini-3.8-flash`) or through OpenRouter (`google/gemini-3.8-flash`)**.
 
 ---
 
 ## Key Features
 
-* ⚡ **Accurate & Fast Transcription**: Transcribe speech by default with ElevenLabs Scribe v2 (`elevenlabs/scribe-v2`) via OpenRouter, or choose ultra-fast Groq Whisper (`whisper-large-v3-turbo`).
+* ⚡ **Accurate & Fast Transcription**: Transcribe speech by default with Microsoft MAI-Transcribe 2.5 (`microsoft/mai-transcribe-2.5`) via OpenRouter (ElevenLabs Scribe v2 when speaker labels are requested), or choose ultra-fast Groq Whisper (`whisper-large-v3-turbo`).
 * 🎵 **Video & Audio File Support**: Directly accepts video files (`.mp4`, `.mkv`, `.mov`, etc.) and audio files (`.mp3`, `.wav`, `.m4a`, `.aac`, `.flac`, `.ogg`, `.opus`, etc.).
 * 🔊 **Automated Audio Optimization**: Compresses media to 16kHz mono (48kbps) via `ffmpeg` to fit provider limits (OpenRouter splits every 5 minutes; Groq splits when exceeding 25MB). Splits at silences just before the target positions, or at the target positions when no silence is found. Automatically splits ultra-long media and calculates timecodes with millisecond precision based on measured segment durations.
 * 🎯 **Timecode-Preserving & Context-Aware Translation**: Translates subtitle text in structured chunks via Google Gemini (`gemini-3.8-flash`) directly or through OpenRouter (`google/gemini-3.8-flash`) using Structured Outputs (JSON schema: `responseSchema` for Gemini, `response_format` for OpenRouter) and a sliding context window (`--context-window`), eliminating timecode corruption or line drift while maintaining natural tone across chunk boundaries.
-* ✂️ **Smart Subtitle Reflow**: For Scribe v2, subtitle boundaries are built from word-level timestamps. Overly long segments are automatically split at natural punctuation or clause boundaries with millisecond-proportional timecode allocation (`--max-length`, `--max-duration`, `--no-reflow`).
+* ✂️ **Smart Subtitle Reflow**: For OpenRouter's MAI-Transcribe 2.5 and Scribe v2, subtitle boundaries are built from word-level timestamps. Overly long segments are automatically split at natural punctuation or clause boundaries with millisecond-proportional timecode allocation (`--max-length`, `--max-duration`, `--no-reflow`).
 * 🚀 **Concurrent Translation Control**: Translates subtitle chunks concurrently using an asynchronous worker pool (`--concurrency`, default: 3) with jittered exponential backoff for 429/rate-limit recovery.
 * 💾 **Smart Intermediate Caching**: Automatically caches transcriptions, translations, chapters, and summaries, keyed by a SHA-256 hash of the media file's size and content sampled from the beginning, middle, and end. Cached results remain reusable after moving or renaming the file. Transcription cache is reused only when provider, model, and recognition hints match. Re-run or add new target languages immediately without repeating API calls (`vsub cache`). If translation fails partway through, completed chunks are kept in the cache; run the same command again to resume (`--no-cache` does not save progress, and `--fresh` translates from the beginning).
 * 📖 **Glossary & Custom Prompting**: Pass custom translation instructions (`--prompt`), domain glossaries (`--glossary` via JSON or inline `Key=Val`), and Whisper recognition hints (`--whisper-prompt`).
@@ -169,12 +169,15 @@ vsub selects the transcription provider in the following order of precedence:
 ### For Existing Groq Users
 Existing Groq users can update `vsub-cli` and continue using Groq seamlessly; your existing transcription cache remains valid. When Groq is selected automatically, a one-line recommendation for OpenRouter is shown. To silence this recommendation, explicitly set Groq as your provider with `VSUB_STT_PROVIDER=groq` or `vsub config set --stt-provider groq`.
 
+### For Existing OpenRouter Users
+The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5` (previously `elevenlabs/scribe-v2`); with speaker labels on (`--diarize`), vsub still uses `elevenlabs/scribe-v2` unless you set a model. Transcripts cached with the previous default are not reused, so files you process again are transcribed and translated again. If you ran `vsub init` before this change, your config file keeps `elevenlabs/scribe-v2` as `openrouterSttModel`. To follow the new default, delete that line from the config file (`vsub config path` shows where it is). To use MAI-Transcribe 2.5 for every run, including `--diarize`, run `vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5`.
+
 ### Models & Recognition Hints
 * **Models**:
   - `--stt-model <model>` overrides the transcription model for the chosen provider.
-  - `VSUB_OPENROUTER_STT_MODEL` (config: `openrouterSttModel`) sets the default OpenRouter model (default: `elevenlabs/scribe-v2`).
+  - `VSUB_OPENROUTER_STT_MODEL` (config: `openrouterSttModel`) sets the default OpenRouter model (default: `microsoft/mai-transcribe-2.5`, or `elevenlabs/scribe-v2` with `--diarize`). `vsub init` saves a model only when you type one.
   - `VSUB_GROQ_MODEL` (config: `groqModel`) sets the default Groq model (default: `whisper-large-v3-turbo`).
-  - **The only tested OpenRouter model is `elevenlabs/scribe-v2`**. While other models can be specified with `--stt-model`, they are untested and may not work.
+  - **The tested OpenRouter models are `microsoft/mai-transcribe-2.5` and `elevenlabs/scribe-v2`**. While other models can be specified with `--stt-model`, they are untested and may not work.
   - The model must return timestamped segments or words (`verbose_json`). Models that return plain text only cannot produce subtitles, and vsub stops with an error.
 * **Recognition Hints**:
   - Recognition prompt hints (`--whisper-prompt` and terms extracted from `--glossary`) are sent only to Groq Whisper and the openai-compatible provider. They are not sent to OpenRouter.
@@ -287,7 +290,7 @@ Options:
   --bilingual-order <order>     Order of bilingual subtitles: original-first (default) or target-first (default: "original-first")
   --ffmpeg-path <path>          Path to ffmpeg executable (searches VSUB_FFMPEG_PATH or PATH if omitted)
   --stt-provider <provider>     Transcription provider: openrouter, groq, or openai-compatible (default: VSUB_STT_PROVIDER, config, or chosen from your API keys)
-  --stt-model <model>           Transcription model for the chosen provider (default: elevenlabs/scribe-v2 on OpenRouter, whisper-large-v3-turbo on Groq, the configured model on openai-compatible)
+  --stt-model <model>           Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v2 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)
   --groq-model <model>          Groq Whisper model to use for transcription (used only when the provider is groq)
   --whisper-prompt <text>       Prompt hint for Groq Whisper speech recognition (Groq and openai-compatible; not sent to OpenRouter)
   --prompt <instruction>        Additional instruction prompt for translation
@@ -316,7 +319,7 @@ Options:
   --save-original               Save original transcription subtitle file alongside the result (default: false)
   --refine                      Correct speech recognition errors in the transcript with the text generation model before translation (default: VSUB_REFINE, config, or off; uses --glossary, --prompt, and --context; timing and line count are kept)
   --no-refine                   Do not refine the transcript, even if VSUB_REFINE or the config turns it on
-  --diarize                     Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
+  --diarize                     Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v2 unless a model is set) and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
   --no-diarize                  Do not ask for speaker labels, even if VSUB_DIARIZE or the config turns them on
   --force-translate             Force translation even if detected language matches target language (default: false)
   --no-update-check             Disable checking for new version updates (default: false)
@@ -494,7 +497,7 @@ vsub talk.mp4 -t ja --auto-context --verbose
 
 #### Speaker Labels (`--diarize`)
 
-Speaker detection is opt-in: use `--diarize` (main command and `vsub batch`), `VSUB_DIARIZE=true`, or `vsub config set --diarize true`; `--no-diarize` turns it off for one run. Priority is `--diarize` / `--no-diarize` → environment → config → off. Only OpenRouter's `elevenlabs/scribe` models and `microsoft/mai-transcribe-2.5` receive the request; other OpenRouter models show a warning when transcribing, while Groq and `openai-compatible` continue without speaker labels.
+Speaker detection is opt-in: use `--diarize` (main command and `vsub batch`), `VSUB_DIARIZE=true`, or `vsub config set --diarize true`; `--no-diarize` turns it off for one run. Priority is `--diarize` / `--no-diarize` → environment → config → off. Only OpenRouter's `elevenlabs/scribe` models and `microsoft/mai-transcribe-2.5` receive the request; other OpenRouter models show a warning when transcribing, while Groq and `openai-compatible` continue without speaker labels. Without a model set by `--stt-model`, `VSUB_OPENROUTER_STT_MODEL`, or config, OpenRouter transcribes with `elevenlabs/scribe-v2` when speaker labels are on: in our test, `microsoft/mai-transcribe-2.5` gave two speakers the same label for about the first 100 seconds of each 5-minute chunk.
 
 Subtitles also split where the speaker changes, and the labels are passed to translation to show who is speaking. Labels alone do not say how the speakers relate to each other, so for politeness and forms of address, background notes (`--context` or `--auto-context`) matter more. Labels are never written to SRT, VTT, TXT, or JSON subtitle files. `--refine` preserves labels for translation without including them in its prompt. Automatic detection can be wrong.
 

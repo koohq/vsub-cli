@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createOpenRouterTranscriber,
+  DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
   DEFAULT_OPENROUTER_STT_MODEL,
   OPENROUTER_LIMITS,
   OPENROUTER_STT_PROFILE,
@@ -99,11 +100,12 @@ describe("openrouter.ts", () => {
     });
 
     it("should have expected OPENROUTER_STT_PROFILE", () => {
-      expect(DEFAULT_OPENROUTER_STT_MODEL).toBe("elevenlabs/scribe-v2");
+      expect(DEFAULT_OPENROUTER_STT_MODEL).toBe("microsoft/mai-transcribe-2.5");
+      expect(DEFAULT_OPENROUTER_DIARIZE_STT_MODEL).toBe("elevenlabs/scribe-v2");
       expect(OPENROUTER_STT_PROFILE).toEqual({
         logLabel: "OpenRouter API",
         baseUrl: "https://openrouter.ai/api/v1",
-        defaultModel: "elevenlabs/scribe-v2",
+        defaultModel: "microsoft/mai-transcribe-2.5",
         limits: OPENROUTER_LIMITS,
         promptField: "none",
         maxConcurrentRequests: 1,

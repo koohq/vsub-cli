@@ -339,25 +339,47 @@ describe("pipeline.ts", () => {
         sttProvider: "openrouter",
         llmProvider: "gemini",
       };
-      return { file, options, wordChunks, entries, notice, diarizeWarnings };
+      const mockLabeledTranscript = () =>
+        vi.mocked(transcribeAudioSegments).mockResolvedValueOnce({
+          entries,
+          wordChunks,
+          detectedLanguage: "en",
+        });
+      const mockPlainTranscript = () =>
+        vi.mocked(transcribeAudioSegments).mockResolvedValueOnce({
+          entries: entries.map(({ speaker: _speaker, ...entry }) => entry),
+          detectedLanguage: "en",
+        });
+      return {
+        file,
+        options,
+        wordChunks,
+        entries,
+        notice,
+        diarizeWarnings,
+        mockLabeledTranscript,
+        mockPlainTranscript,
+      };
     }
 
-    it.each([DEFAULT_OPENROUTER_STT_MODEL, "microsoft/mai-transcribe-2.5"])(
-      "rebuilds labeled subtitles from cache, preserves them through refinement, and shares the cache with text tasks for %s",
-      async (sttModel) => {
+    it.each([
+      { sttModel: "elevenlabs/scribe-v2", model: "elevenlabs/scribe-v2" },
+      { sttModel: "microsoft/mai-transcribe-2.5", model: "microsoft/mai-transcribe-2.5" },
+      { sttModel: undefined, model: "elevenlabs/scribe-v2" },
+    ])(
+      "rebuilds labeled subtitles from cache, preserves them through refinement, and shares the cache with text tasks (model override: $sttModel)",
+      async ({ sttModel, model }) => {
         const {
           file,
           options: baseOptions,
           entries,
           wordChunks,
           diarizeWarnings,
+          mockLabeledTranscript,
+          mockPlainTranscript,
         } = setupSpeakers();
         const options = { ...baseOptions, sttModel };
-        vi.mocked(transcribeAudioSegments).mockResolvedValueOnce({
-          entries,
-          wordChunks,
-          detectedLanguage: "en",
-        });
+        mockLabeledTranscript();
         const first = await processMediaPipeline({
           ...options,
           refine: true,
@@ -370,13 +392,13 @@ describe("pipeline.ts", () => {
           expect.anything(),
           false,
           expect.any(Function),
-          expect.objectContaining({ diarize: true }),
+          expect.objectContaining({ model, diarize: true }),
         );
         expect(diarizeWarnings()).toHaveLength(0);
         expect(vi.mocked(refineSrtEntries).mock.calls[0]?.[0]).toEqual(entries);
         expect(vi.mocked(translateSrtEntries).mock.calls[0]?.[0]).toEqual(entries);
         const cache = loadMediaCache(file, options.cacheDir)?.transcription;
-        expect(cache).toMatchObject({ diarize: true, wordChunks });
+        expect(cache).toMatchObject({ model, diarize: true, wordChunks });
         for (const output of first.outputFiles)
           expect(fs.readFileSync(output, "utf8")).not.toContain('"speaker"');
         const second = await processMediaPipeline({ ...options, refine: true, maxLength: 4 });
@@ -386,13 +408,72 @@ describe("pipeline.ts", () => {
         expect(transcribeAudioSegments).toHaveBeenCalledTimes(1);
         expect(vi.mocked(generateChapters).mock.calls[0]?.[0]).toEqual(entries);
         expect(vi.mocked(generateSummary).mock.calls[0]?.[0]).toEqual(entries);
-        vi.mocked(transcribeAudioSegments).mockResolvedValueOnce({
-          entries: entries.map(({ speaker: _speaker, ...entry }) => entry),
-          detectedLanguage: "en",
-        });
+        // The text-task cache check must pick the same model, or cached results are regenerated.
+        await processChaptersPipeline(options);
+        await processSummaryPipeline(options);
+        expect(generateChapters).toHaveBeenCalledTimes(1);
+        expect(generateSummary).toHaveBeenCalledTimes(1);
+        mockPlainTranscript();
         await processMediaPipeline({ ...options, diarize: false });
         expect(transcribeAudioSegments).toHaveBeenCalledTimes(2);
+        const plainOptions = vi.mocked(transcribeAudioSegments).mock.calls[1]?.[4];
+        expect(plainOptions?.model).toBe(sttModel ?? "microsoft/mai-transcribe-2.5");
+        expect(plainOptions).not.toHaveProperty("diarize");
         expect(loadMediaCache(file, options.cacheDir)?.transcription).not.toHaveProperty("diarize");
+      },
+    );
+
+    it.each([
+      [true, "elevenlabs/scribe-v2"],
+      [false, "microsoft/mai-transcribe-2.5"],
+    ] as const)("checks the previous Scribe v2 cache with diarize=%s", async (diarize, model) => {
+      const { file, options, entries, wordChunks } = setupSpeakers();
+      saveTranscriptionCache(
+        file,
+        {
+          provider: "openrouter",
+          model: "elevenlabs/scribe-v2",
+          ...(diarize ? { diarize: true, wordChunks } : {}),
+          detectedLanguage: "en",
+          entries,
+          createdAt: Date.now(),
+        },
+        options.cacheDir,
+      );
+
+      const result = await processMediaPipeline({ ...options, diarize });
+
+      expect(result.sttModel).toBe(model);
+      if (diarize) {
+        expect(transcribeAudioSegments).not.toHaveBeenCalled();
+      } else {
+        expect(transcribeAudioSegments).toHaveBeenCalledTimes(1);
+        const callOptions = vi.mocked(transcribeAudioSegments).mock.calls[0]?.[4];
+        expect(callOptions?.model).toBe(model);
+        expect(callOptions).not.toHaveProperty("diarize");
+      }
+    });
+
+    it.each([
+      ["chapters", processChaptersPipeline],
+      ["summarize", processSummaryPipeline],
+    ] as const)(
+      "selects the OpenRouter default for %s with and without speaker labels",
+      async (_task, run) => {
+        const { options, diarizeWarnings, mockLabeledTranscript, mockPlainTranscript } =
+          setupSpeakers();
+        mockLabeledTranscript();
+        await run(options);
+
+        mockPlainTranscript();
+        await run({ ...options, diarize: false });
+
+        const calls = vi.mocked(transcribeAudioSegments).mock.calls;
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.[4]).toMatchObject({ model: "elevenlabs/scribe-v2", diarize: true });
+        expect(calls[1]?.[4]?.model).toBe("microsoft/mai-transcribe-2.5");
+        expect(calls[1]?.[4]).not.toHaveProperty("diarize");
+        expect(diarizeWarnings()).toHaveLength(0);
       },
     );
 
@@ -3825,10 +3906,9 @@ describe("pipeline.ts", () => {
       expect(transcriber?.logLabel).toBe("Groq API");
       expect(callOptions?.model).toBe(DEFAULT_GROQ_MODEL);
       expect(callOptions?.prompt).toBe("my-hint");
-      expect(spinnerInfoSpy).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Transcribing with Groq because VSUB_OPENROUTER_API_KEY is not set",
-        ),
+      const tips = spinnerInfoSpy.mock.calls.map(([tip]) => stripVTControlCharacters(String(tip)));
+      expect(tips).toContain(
+        "💡 Transcribing with Groq because VSUB_OPENROUTER_API_KEY is not set. The default is now OpenRouter (microsoft/mai-transcribe-2.5). To keep Groq and hide this tip, set VSUB_STT_PROVIDER=groq.",
       );
     });
 

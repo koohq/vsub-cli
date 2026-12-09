@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppConfig } from "../config.js";
 import { DEFAULT_GROQ_MODEL } from "../config.js";
-import { DEFAULT_OPENROUTER_STT_MODEL } from "./openrouter.js";
 import { assertSttSettingsReady, createTranscriber, resolveSttSettings } from "./select.js";
 
 function createDummyConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -171,39 +170,66 @@ describe("resolveSttSettings", () => {
       },
       {
         provider: "openrouter" as const,
-        overrides: { sttModel: "custom-openrouter-model" },
+        overrides: { sttModel: " microsoft/mai-transcribe-2.5 ", diarize: true },
         config: { openrouterSttModel: "config-openrouter-model" },
-        expectedModel: "custom-openrouter-model",
+        expectedModel: "microsoft/mai-transcribe-2.5",
       },
       {
         provider: "openrouter" as const,
-        overrides: {},
-        config: { openrouterSttModel: "config-openrouter-model" },
+        overrides: { diarize: true },
+        config: { openrouterSttModel: " config-openrouter-model " },
         expectedModel: "config-openrouter-model",
       },
       {
         provider: "openrouter" as const,
         overrides: {},
         config: {},
-        expectedModel: DEFAULT_OPENROUTER_STT_MODEL,
+        expectedModel: "microsoft/mai-transcribe-2.5",
       },
       {
         provider: "openrouter" as const,
         overrides: { groqModel: "custom-groq-model" },
         config: { groqModel: "config-groq-model" },
-        expectedModel: DEFAULT_OPENROUTER_STT_MODEL,
+        expectedModel: "microsoft/mai-transcribe-2.5",
       },
       {
         provider: "groq" as const,
-        overrides: {},
+        overrides: { diarize: true },
         config: { openrouterSttModel: "config-openrouter-model" },
         expectedModel: DEFAULT_GROQ_MODEL,
       },
-    ])("resolves model for $provider", ({ provider, overrides, config, expectedModel }) => {
-      const baseConfig = createDummyConfig(config);
-      const result = resolveSttSettings(baseConfig, { ...overrides, sttProvider: provider });
-      expect(result.stt.model).toBe(expectedModel);
-    });
+      {
+        provider: "openrouter" as const,
+        overrides: { diarize: true },
+        config: {},
+        expectedModel: "elevenlabs/scribe-v2",
+      },
+      {
+        provider: "openrouter" as const,
+        overrides: {},
+        config: { diarize: true },
+        expectedModel: "elevenlabs/scribe-v2",
+      },
+      {
+        provider: "openrouter" as const,
+        overrides: { diarize: false },
+        config: { diarize: true },
+        expectedModel: "microsoft/mai-transcribe-2.5",
+      },
+      {
+        provider: "openai-compatible" as const,
+        overrides: { diarize: true },
+        config: { openaiCompatibleSttModel: "configured-model" },
+        expectedModel: "configured-model",
+      },
+    ])(
+      "resolves $provider model as $expectedModel",
+      ({ provider, overrides, config, expectedModel }) => {
+        const baseConfig = createDummyConfig(config);
+        const result = resolveSttSettings(baseConfig, { ...overrides, sttProvider: provider });
+        expect(result.stt.model).toBe(expectedModel);
+      },
+    );
   });
 });
 

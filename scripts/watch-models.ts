@@ -99,6 +99,7 @@ export const KNOWN_OPENROUTER_STT_MODELS = new Set([
   "mistralai/voxtral-mini-transcribe-3-0",
   "assemblyai/universal-3-6-pro",
   DEFAULT_OPENROUTER_STT_MODEL,
+  "elevenlabs/scribe-v2",
   "elevenlabs/scribe-v2-medical",
   "google/gemini-3.5-transcribe",
   "fish-audio/transcribe-1-pro",

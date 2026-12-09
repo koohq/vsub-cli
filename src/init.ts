@@ -513,7 +513,9 @@ export async function runInitWizard(options: InitWizardOptions = {}): Promise<vo
       const openrouterModelAnswer = (
         await ask(m().promptOpenRouterModel(currentOpenRouterModel))
       ).trim();
-      updatedConfig.openrouterSttModel = openrouterModelAnswer || currentOpenRouterModel;
+      if (openrouterModelAnswer) {
+        updatedConfig.openrouterSttModel = openrouterModelAnswer;
+      }
     }
 
     out("");

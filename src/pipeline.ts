@@ -379,6 +379,7 @@ export async function processMediaPipeline(
       sttProvider: options.sttProvider,
       sttModel: options.sttModel,
       groqModel: options.groqModel,
+      diarize: options.diarize,
     },
     lang,
   );
@@ -1147,6 +1148,7 @@ export async function resolveTranscriptEntries(
       sttProvider: options.sttProvider,
       sttModel: options.sttModel,
       groqModel: options.groqModel,
+      diarize: options.diarize,
     },
     lang,
   );
@@ -1306,6 +1308,7 @@ async function prepareTextTask<Format extends string>(
       sttProvider: options.sttProvider,
       sttModel: options.sttModel,
       groqModel: options.groqModel,
+      diarize: options.diarize,
     },
     lang,
   );

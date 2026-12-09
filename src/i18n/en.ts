@@ -91,7 +91,7 @@ export const en = {
     openrouterTextKeyRequired: "OpenRouter API key is required for OpenRouter text generation.",
     openrouterSttKeyRequired: "OpenRouter API key is required for OpenRouter transcription.",
     sttGroqAutoHint:
-      "💡 Transcribing with Groq because VSUB_OPENROUTER_API_KEY is not set. The default is now OpenRouter (elevenlabs/scribe-v2). To keep Groq and hide this tip, set VSUB_STT_PROVIDER=groq.",
+      "💡 Transcribing with Groq because VSUB_OPENROUTER_API_KEY is not set. The default is now OpenRouter (microsoft/mai-transcribe-2.5). To keep Groq and hide this tip, set VSUB_STT_PROVIDER=groq.",
     step1SkipCache:
       "🔊 [1/4] Audio extraction skipped because transcription cache exists [⚡ Cached]",
     step2UseCached: (lang: string, count: number) =>

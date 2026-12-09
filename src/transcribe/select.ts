@@ -3,11 +3,16 @@ import {
   assertOpenAICompatibleSettingsReady,
   DEFAULT_GROQ_MODEL,
   normalizeBaseUrl,
+  resolveDiarize,
 } from "../config.js";
 import { getI18n, type SupportedLanguage } from "../i18n/index.js";
 import { createGroqTranscriber } from "./groq.js";
 import { createGenericOpenAICompatibleTranscriber } from "./openai-compatible-provider.js";
-import { createOpenRouterTranscriber, DEFAULT_OPENROUTER_STT_MODEL } from "./openrouter.js";
+import {
+  createOpenRouterTranscriber,
+  DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
+  DEFAULT_OPENROUTER_STT_MODEL,
+} from "./openrouter.js";
 import { STT_PROVIDER_LABELS, STT_PROVIDERS, type SttProvider } from "./providers.js";
 import type { Transcriber } from "./transcriber.js";
 
@@ -47,6 +52,7 @@ export function resolveSttSettings(
     sttProvider?: string | undefined;
     sttModel?: string | undefined;
     groqModel?: string | undefined;
+    diarize?: boolean | undefined;
   },
   lang?: SupportedLanguage | string | undefined,
 ): { config: AppConfig; stt: SttSettings } {
@@ -94,7 +100,9 @@ export function resolveSttSettings(
     model =
       overrides.sttModel?.trim() ||
       config.openrouterSttModel?.trim() ||
-      DEFAULT_OPENROUTER_STT_MODEL;
+      (resolveDiarize(overrides.diarize, config.diarize)
+        ? DEFAULT_OPENROUTER_DIARIZE_STT_MODEL
+        : DEFAULT_OPENROUTER_STT_MODEL);
   }
 
   return {

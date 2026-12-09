@@ -605,7 +605,7 @@ describe("CLI integration harness", () => {
           );
           expect(help).toContain(
             side === "stt"
-              ? "Transcription model for the chosen provider (default: elevenlabs/scribe-v2 on OpenRouter, whisper-large-v3-turbo on Groq, the configured model on openai-compatible)"
+              ? "Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v2 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)"
               : "Model for the chosen text generation provider (default: gemini-3.8-flash on Gemini, google/gemini-3.8-flash on OpenRouter, the configured model on openai-compatible)",
           );
         }
@@ -647,7 +647,7 @@ describe("CLI integration harness", () => {
             : program.commands.find((cmd) => cmd.name() === name);
       const help = stripVTControlCharacters(command?.helpInformation() ?? "").replace(/\s+/g, " ");
       expect(help).toContain(
-        `Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels${suffix}`,
+        `Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v2 unless a model is set)${suffix}`,
       );
     });
     it("places all compatible config flags after the OpenRouter model", () => {
@@ -668,6 +668,9 @@ describe("CLI integration harness", () => {
         "--openai-compatible-llm-reasoning-effort",
       ]);
       const help = stripVTControlCharacters(command?.helpInformation() ?? "").replace(/\s+/g, " ");
+      expect(help).toContain(
+        "Default OpenRouter transcription model (when unset: microsoft/mai-transcribe-2.5, or elevenlabs/scribe-v2 with --diarize)",
+      );
       expect(help).toContain("OpenAI-compatible endpoints");
       expect(help).toContain(
         "Base URL of an OpenAI-compatible transcription API (e.g. http://localhost:8000/v1; untested)",
@@ -2867,6 +2870,25 @@ describe("CLI integration harness", () => {
         expect(logged).not.toContain("sk-or-v1-openroutersecret1234");
       });
 
+      it.each([
+        [undefined, "microsoft/mai-transcribe-2.5"],
+        [true, "elevenlabs/scribe-v2"],
+      ] as const)("displays the OpenRouter default when diarize is %s", async (diarize, model) => {
+        vi.mocked(getConfig).mockReturnValue({
+          ...mockConfig,
+          openrouterApiKey: "test-key",
+          openrouterSttModel: undefined,
+          diarize,
+        });
+
+        await runCli("config", "show");
+
+        const logged = stripVTControlCharacters(logSpy.mock.calls.flat().join("\n"));
+        expect(logged.split("\n").map((line) => line.replace(/\s+/g, " "))).toContain(
+          `Transcription : OpenRouter (${model}) [auto]`,
+        );
+      });
+
       it("displays invalid provider message without throwing when sttProvider is invalid", async () => {
         vi.mocked(getConfig).mockReturnValue({
           ...mockConfig,
@@ -3234,7 +3256,7 @@ describe("CLI integration harness", () => {
         name: "main program",
         getHelp: () => createProgram().helpInformation(),
         expectedPhrases: [
-          "CLI tool to extract audio from video/audio files, transcribe speech via OpenRouter (ElevenLabs Scribe v2, default) or Groq Whisper, and generate multilingual subtitles (.srt, .vtt, .txt, .json) via Gemini directly or through OpenRouter.",
+          "CLI tool to extract audio from video/audio files, transcribe speech via OpenRouter (MAI-Transcribe 2.5, default) or Groq Whisper, and generate multilingual subtitles (.srt, .vtt, .txt, .json) via Gemini directly or through OpenRouter.",
           "Additional instruction prompt for translation",
           "Number of concurrent translation requests",
           "Gemini model to use for translation (Gemini provider only)",

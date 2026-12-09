@@ -96,7 +96,7 @@ export const ja: typeof en = {
     openrouterSttKeyRequired:
       "OpenRouter で文字起こしをするには、OpenRouter の API キーが必要です。",
     sttGroqAutoHint:
-      "💡 VSUB_OPENROUTER_API_KEY が無いため、Groq で文字起こしします。既定は OpenRouter（elevenlabs/scribe-v2）になりました。Groq を使い続けるなら、VSUB_STT_PROVIDER=groq を設定すると、この表示は消えます。",
+      "💡 VSUB_OPENROUTER_API_KEY が無いため、Groq で文字起こしします。既定は OpenRouter（microsoft/mai-transcribe-2.5）になりました。Groq を使い続けるなら、VSUB_STT_PROVIDER=groq を設定すると、この表示は消えます。",
     step1SkipCache:
       "🔊 [1/4] 文字起こしキャッシュが存在するため音声抽出をスキップ [⚡ キャッシュ利用]",
     step2UseCached: (lang: string, count: number) =>

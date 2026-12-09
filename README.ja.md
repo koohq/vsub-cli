@@ -6,17 +6,17 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
-動画や音声のファイルから字幕を作る、高速で止まりにくい CLI ツールです。音声を取り出して軽くしたうえで、**OpenRouter（ElevenLabs Scribe v2、既定）** または **Groq（`whisper-large-v3-turbo`）** で文字起こしを行い、**Google Gemini の直接利用（`gemini-3.8-flash`）または OpenRouter 経由（`google/gemini-3.8-flash`）** で、多言語の字幕・テキスト・チャプター・要約を作ります。
+動画や音声のファイルから字幕を作る、高速で止まりにくい CLI ツールです。音声を取り出して軽くしたうえで、**OpenRouter（MAI-Transcribe 2.5、既定）** または **Groq（`whisper-large-v3-turbo`）** で文字起こしを行い、**Google Gemini の直接利用（`gemini-3.8-flash`）または OpenRouter 経由（`google/gemini-3.8-flash`）** で、多言語の字幕・テキスト・チャプター・要約を作ります。
 
 ---
 
 ## 主な特徴
 
-* ⚡ **正確で速い文字起こし**: 既定では OpenRouter 経由の ElevenLabs Scribe v2（`elevenlabs/scribe-v2`）で文字起こしします。非常に高速な Groq の Whisper（`whisper-large-v3-turbo`）も選べます。
+* ⚡ **正確で速い文字起こし**: 既定では OpenRouter 経由の Microsoft MAI-Transcribe 2.5（`microsoft/mai-transcribe-2.5`）で文字起こしします（話者の判別を頼むときは ElevenLabs Scribe v2）。非常に高速な Groq の Whisper（`whisper-large-v3-turbo`）も選べます。
 * 🎵 **動画と音声の両方に対応**: 動画ファイル（`.mp4`、`.mkv`、`.mov` など）も音声ファイル（`.mp3`、`.wav`、`.m4a`、`.aac`、`.flac`、`.ogg`、`.opus` など）も、そのまま渡せます。
 * 🔊 **音声の自動最適化**: `ffmpeg` で 16kHz・モノラル・48kbps に圧縮し、提供元ごとの上限に収まるようにします（OpenRouter は 5 分ごと、Groq は 25MB を超えたときに分割）。分割は目安の位置の手前の無音で行い、無音が無ければ目安の位置で分割します。長いメディアは自動で分割し、分割した各部分の実際の長さをもとに、ミリ秒単位でタイムコードを計算します。
 * 🎯 **タイムコードを崩さず、文脈をつないで翻訳**: 字幕の文章だけを、Google Gemini の直接利用（`gemini-3.8-flash`）または OpenRouter 経由（`google/gemini-3.8-flash`）で、まとまりごとに翻訳します。Structured Outputs（JSON スキーマ。Gemini は `responseSchema`、OpenRouter は `response_format`）と、直前の行を参照するスライディングウィンドウ（`--context-window`）を使うため、タイムコードの崩れや行のずれが起きず、まとまりの境目でも口調が自然につながります。
-* ✂️ **長い字幕の自動分割（リフロー）**: Scribe v2 では、単語ごとのタイムスタンプから字幕の区切りを作ります。長すぎる字幕は、句読点や節の切れ目など自然な位置で分け、表示時間もミリ秒単位で長さに応じて割り振ります（`--max-length`、`--max-duration`、`--no-reflow`）。
+* ✂️ **長い字幕の自動分割（リフロー）**: OpenRouter の MAI-Transcribe 2.5 と Scribe v2 では、単語ごとのタイムスタンプから字幕の区切りを作ります。長すぎる字幕は、句読点や節の切れ目など自然な位置で分け、表示時間もミリ秒単位で長さに応じて割り振ります（`--max-length`、`--max-duration`、`--no-reflow`）。
 * 🚀 **翻訳の並列実行**: 非同期のワーカープールで、字幕のまとまりを並列に翻訳します（`--concurrency`、既定は 3）。429 などのレート制限に当たったときは、ゆらぎ（ジッター）付きの指数バックオフで再試行します。
 * 💾 **途中結果のキャッシュ**: 文字起こし・翻訳・チャプター・要約の結果を自動で保存します。キーは、メディアファイルのサイズと、先頭・中央・末尾から読み取った中身から作る SHA-256 ハッシュです。ファイルを移動したり名前を変えたりしても、キャッシュを使い回せます。文字起こしのキャッシュは、提供元・モデル・認識のヒントが同じときだけ使い回します。再実行や翻訳先の言語の追加では、済んだ API 呼び出しを繰り返さずにすぐ結果が出ます（`vsub cache`）。翻訳が途中で失敗したときは、済んだチャンクをキャッシュに残し、同じコマンドをもう一度実行すると続きから訳します（`--no-cache` では残さず、`--fresh` では最初から訳します）。
 * 📖 **用語集と指示の追加**: 翻訳への追加の指示（`--prompt`）、分野ごとの用語集（`--glossary`。JSON ファイルまたは `Key=Val` の直接指定）、Whisper 向けの認識のヒント（`--whisper-prompt`）を渡せます。
@@ -169,12 +169,15 @@ vsub は、次の順で文字起こしの提供元を決めます。
 ### Groq をお使いの方へ
 `vsub-cli` を更新しても、そのまま Groq を使い続けられます。これまでの文字起こしのキャッシュも有効です。自動選択で Groq になったときは、OpenRouter を勧める案内が 1 行表示されます。この案内を消すには、`VSUB_STT_PROVIDER=groq` または `vsub config set --stt-provider groq` で Groq を明示してください。
 
+### OpenRouter をお使いの方へ
+OpenRouter の既定の文字起こしモデルは `microsoft/mai-transcribe-2.5` になりました（前は `elevenlabs/scribe-v2`）。話者の判別（`--diarize`）が有効なときは、モデルを指定していなければ、今までどおり `elevenlabs/scribe-v2` を使います。前の既定で作った文字起こしのキャッシュは使わないので、もう一度処理するファイルは、文字起こしと翻訳をやり直します。この変更より前に `vsub init` を実行した場合は、設定ファイルの `openrouterSttModel` に `elevenlabs/scribe-v2` が残っています。新しい既定に合わせるなら、設定ファイルからその行を消してください（場所は `vsub config path` で分かります）。`--diarize` も含めていつも MAI-Transcribe 2.5 を使うなら、`vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5` を実行してください。
+
 ### モデルと認識のヒント
 * **モデル**:
   - `--stt-model <model>` で、選んだ提供元の文字起こしモデルを指定できます。
-  - `VSUB_OPENROUTER_STT_MODEL`（設定ファイルでは `openrouterSttModel`）で、OpenRouter の既定のモデルを変えられます（既定は `elevenlabs/scribe-v2`）。
+  - `VSUB_OPENROUTER_STT_MODEL`（設定ファイルでは `openrouterSttModel`）で、OpenRouter の既定のモデルを変えられます（既定は `microsoft/mai-transcribe-2.5`、`--diarize` のときは `elevenlabs/scribe-v2`）。`vsub init` は、モデルを入力したときだけ保存します。
   - `VSUB_GROQ_MODEL`（設定ファイルでは `groqModel`）で、Groq の既定のモデルを変えられます（既定は `whisper-large-v3-turbo`）。
-  - **OpenRouter で動作を確かめたモデルは `elevenlabs/scribe-v2` だけです**。ほかのモデルも `--stt-model` で指定できますが、確かめていないため、動かないことがあります。
+  - **OpenRouter で動作を確かめたモデルは `microsoft/mai-transcribe-2.5` と `elevenlabs/scribe-v2` です**。ほかのモデルも `--stt-model` で指定できますが、確かめていないため、動かないことがあります。
   - モデルは、区切りごと（または単語ごと）の開始・終了時刻を含む結果（`verbose_json`）を返せる必要があります。時刻を返さないモデルでは字幕を作れないため、エラーで止まります。
 * **認識のヒント**:
   - 認識のヒント（`--whisper-prompt` と、`--glossary` から取り出した用語）は、Groq の Whisper と openai-compatible の提供元にだけ送ります。OpenRouter には送りません。
@@ -289,7 +292,7 @@ Options:
   --bilingual-order <order>     二言語字幕の並び順: original-first または target-first (既定: "original-first")
   --ffmpeg-path <path>          ffmpeg の実行ファイルのパス (省略時は VSUB_FFMPEG_PATH、次に PATH から探す)
   --stt-provider <provider>     文字起こしの提供元: openrouter、groq、openai-compatible (既定: VSUB_STT_PROVIDER、設定の値、または API キーから自動選択)
-  --stt-model <model>           選んだ提供元の文字起こしモデル (既定: OpenRouter は elevenlabs/scribe-v2、Groq は whisper-large-v3-turbo、openai-compatible は設定したモデル)
+  --stt-model <model>           選んだ提供元の文字起こしモデル (既定: OpenRouter は microsoft/mai-transcribe-2.5〈--diarize のときは elevenlabs/scribe-v2〉、Groq は whisper-large-v3-turbo、openai-compatible は設定したモデル)
   --groq-model <model>          文字起こしに使う Groq の Whisper モデル (提供元が groq のときだけ使う)
   --whisper-prompt <text>       Groq の Whisper に渡す認識のヒント (Groq と openai-compatible のみ。OpenRouter には送らない)
   --prompt <instruction>        翻訳への追加の指示
@@ -318,7 +321,7 @@ Options:
   --save-original               翻訳した字幕と一緒に、文字起こしした原文の字幕も保存する (既定: false)
   --refine                      翻訳の前に、文章の生成モデルで文字起こしの認識の誤りを直す (既定: VSUB_REFINE、設定ファイル、または無効。--glossary、--prompt、--context を使う。時刻と行数は変えない)
   --no-refine                   VSUB_REFINE や設定ファイルで有効になっていても、文字起こしを修正しない
-  --diarize                     OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 に話者の判別を頼み、翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
+  --diarize                     OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 に話者の判別を頼み（モデルを指定していなければ elevenlabs/scribe-v2）、翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
   --no-diarize                  VSUB_DIARIZE や設定ファイルで有効になっていても、話者の判別を頼まない
   --force-translate             検出した言語が翻訳先と同じでも翻訳する (既定: false)
   --no-update-check             新しいバージョンの確認をしない (既定: false)
@@ -496,7 +499,7 @@ vsub talk.mp4 -t ja --auto-context --verbose
 
 #### 話者の判別（`--diarize`）
 
-話者の判別は、`--diarize`（メインと `vsub batch`）、`VSUB_DIARIZE=true`、または `vsub config set --diarize true` で有効にします。1 回だけ外すときは `--no-diarize` を使います。優先順位は `--diarize` / `--no-diarize` → 環境変数 → 設定ファイル → 無効です。OpenRouter の `elevenlabs/scribe` のモデルと `microsoft/mai-transcribe-2.5` だけに頼みます。OpenRouter のほかのモデルでは文字起こし時に警告を出して頼まず、Groq と `openai-compatible` は話者なしで処理します。
+話者の判別は、`--diarize`（メインと `vsub batch`）、`VSUB_DIARIZE=true`、または `vsub config set --diarize true` で有効にします。1 回だけ外すときは `--no-diarize` を使います。優先順位は `--diarize` / `--no-diarize` → 環境変数 → 設定ファイル → 無効です。OpenRouter の `elevenlabs/scribe` のモデルと `microsoft/mai-transcribe-2.5` だけに頼みます。OpenRouter のほかのモデルでは文字起こし時に警告を出して頼まず、Groq と `openai-compatible` は話者なしで処理します。`--stt-model`・`VSUB_OPENROUTER_STT_MODEL`・設定ファイルのどれでもモデルを指定していなければ、話者の判別が有効なときは `elevenlabs/scribe-v2` で文字起こしします。試したところ、`microsoft/mai-transcribe-2.5` は 5 分の区切りごとに頭の約 100 秒で 2 人を同じ話者にまとめたためです。
 
 話者が変わる所でも字幕を切り、ラベルを翻訳に渡して、誰の発話かを示します。ラベルだけでは話者どうしの関係は伝わらないため、丁寧さや呼び方には背景メモ（`--context` か `--auto-context`）のほうが効きます。SRT・VTT・TXT・JSON の字幕ファイルには話者を出しません。`--refine` の依頼文にも入れず、修正後もラベルを保って翻訳に渡します。自動の判別なので、間違えることがあります。
 

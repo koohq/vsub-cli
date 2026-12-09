@@ -267,6 +267,7 @@ describe("init.ts", () => {
     let saveSpy: ReturnType<typeof vi.spyOn>;
     let tempDir: string;
     const originalEnv = process.env;
+    const saveConfig = configModule.saveGlobalConfig;
 
     beforeEach(() => {
       saveSpy = vi.spyOn(configModule, "saveGlobalConfig").mockImplementation(() => {});
@@ -978,53 +979,76 @@ describe("init.ts", () => {
         );
       });
 
-      it("defaults to openrouter when config is empty, verifies OpenRouter and saves openrouterSttModel without prompting for Groq model", async () => {
-        const output = new PassThrough();
+      it.each([
+        { previousModel: undefined, answer: "", expectedPrompt: "microsoft/mai-transcribe-2.5" },
+        {
+          previousModel: "elevenlabs/scribe-v2",
+          answer: "",
+          expectedPrompt: "elevenlabs/scribe-v2",
+        },
+        {
+          previousModel: undefined,
+          answer: "custom/openrouter-model",
+          expectedPrompt: "microsoft/mai-transcribe-2.5",
+        },
+      ])(
+        "prompts for OpenRouter STT model ($previousModel -> '$answer')",
+        async ({ previousModel, answer, expectedPrompt }) => {
+          if (previousModel) placeConfig({ openrouterSttModel: previousModel });
+          saveSpy.mockImplementation(saveConfig);
+          const output = new PassThrough();
 
-        const openrouterVerifier = vi.fn().mockResolvedValue({ success: true });
-        const groqVerifier = vi.fn().mockResolvedValue({ success: true, modelCount: 5 });
+          const openrouterVerifier = vi.fn().mockResolvedValue({ success: true });
+          const groqVerifier = vi.fn().mockResolvedValue({ success: true, modelCount: 5 });
 
-        const prompts: string[] = [];
-        const answers = [
-          "", // Provider prompt -> enter (defaults to openrouter)
-          "sk-or-v1-new-test-key-5678", // OpenRouter key
-          "gemini", // LLM provider
-          "AIza_gemini_key", // Gemini key
-          "en", // Display lang
-          "ja", // Target lang
-          "gemini-3.8-flash", // Gemini model
-          "custom/openrouter-model", // OpenRouter STT model
-        ];
+          const prompts: string[] = [];
+          const answers = [
+            "", // Provider prompt -> enter (defaults to openrouter)
+            "sk-or-v1-new-test-key-5678", // OpenRouter key
+            "gemini", // LLM provider
+            "AIza_gemini_key", // Gemini key
+            "en", // Display lang
+            "ja", // Target lang
+            "gemini-3.8-flash", // Gemini model
+            answer, // OpenRouter STT model
+          ];
 
-        const ask = vi.fn().mockImplementation(async (prompt: string) => {
-          prompts.push(prompt);
-          return answers[prompts.length - 1] ?? "";
-        });
+          const ask = vi.fn().mockImplementation(async (prompt: string) => {
+            prompts.push(prompt);
+            return answers[prompts.length - 1] ?? "";
+          });
 
-        await runInitWizard({
-          output,
-          ask,
-          openrouterVerifier,
-          groqVerifier,
-          geminiVerifier: async () => ({ success: true }),
-          ffmpegVerifier: async () => ({ success: true, version: "ffmpeg 7.0" }),
-        });
+          await runInitWizard({
+            output,
+            ask,
+            openrouterVerifier,
+            groqVerifier,
+            geminiVerifier: async () => ({ success: true }),
+            ffmpegVerifier: async () => ({ success: true, version: "ffmpeg 7.0" }),
+          });
 
-        expect(prompts[0]).toContain("[openrouter]");
-        expect(openrouterVerifier).toHaveBeenCalledWith("sk-or-v1-new-test-key-5678");
-        expect(groqVerifier).not.toHaveBeenCalled();
+          expect(stripVTControlCharacters(prompts[0] ?? "")).toContain("[openrouter]");
+          expect(stripVTControlCharacters(prompts.at(-1) ?? "")).toContain(`[${expectedPrompt}]`);
+          expect(openrouterVerifier).toHaveBeenCalledWith("sk-or-v1-new-test-key-5678");
+          expect(groqVerifier).not.toHaveBeenCalled();
 
-        expect(saveSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            sttProvider: "openrouter",
-            openrouterApiKey: "sk-or-v1-new-test-key-5678",
-            openrouterSttModel: "custom/openrouter-model",
-          }),
-          expect.anything(),
-        );
-        const saved = saveSpy.mock.calls[0]?.[0] as Partial<AppConfig>;
-        expect(saved.groqModel).toBeUndefined();
-      });
+          expect(saveSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sttProvider: "openrouter",
+              openrouterApiKey: "sk-or-v1-new-test-key-5678",
+            }),
+            expect.anything(),
+          );
+          const saved = saveSpy.mock.calls[0]?.[0] as Partial<AppConfig>;
+          expect(saved.groqModel).toBeUndefined();
+          if (answer) {
+            expect(saved).toHaveProperty("openrouterSttModel", answer);
+          } else {
+            expect(saved).not.toHaveProperty("openrouterSttModel");
+          }
+          expect(configModule.getConfig().openrouterSttModel).toBe(answer || previousModel);
+        },
+      );
 
       it("re-prompts on invalid provider answer (foo) then proceeds with groq", async () => {
         const output = new PassThrough();
