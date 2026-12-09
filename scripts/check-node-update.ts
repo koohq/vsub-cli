@@ -31,7 +31,15 @@ export interface NodeUpdateResult {
   targetVersion?: string;
   releaseDate?: string;
   daysAgo?: number;
+  /** Whether the selected release is a security release (set only when an update is selected). */
+  security?: boolean;
+  /** One-line cooldown summary for the PR and commit bodies (set only when an update is selected). */
+  cooldownStatus?: string;
   reason: string;
+}
+
+function formatDaysSinceRelease(days: number): string {
+  return `${days} ${days === 1 ? "day" : "days"} since release`;
 }
 
 /**
@@ -120,17 +128,17 @@ export function determineNodeUpdate(
     const releaseDate = new Date(`${candidate.release.date}T00:00:00Z`);
     const diffMs = now.getTime() - releaseDate.getTime();
     const daysAgo = Math.max(0, diffMs / (1000 * 60 * 60 * 24));
-
-    if (options.force) {
-      return {
-        needsUpdate: true,
-        currentVersion: current.raw,
-        targetVersion: candidate.semver.raw,
-        releaseDate: candidate.release.date,
-        daysAgo: Math.floor(daysAgo),
-        reason: `Update forced by options (${candidate.semver.raw})`,
-      };
-    }
+    const isSecurity = candidate.release.security === true;
+    const select = (reason: string, cooldownStatus: string): NodeUpdateResult => ({
+      needsUpdate: true,
+      currentVersion: current.raw,
+      targetVersion: candidate.semver.raw,
+      releaseDate: candidate.release.date,
+      daysAgo: Math.floor(daysAgo),
+      security: isSecurity,
+      cooldownStatus: `${cooldownStatus} (${formatDaysSinceRelease(Math.floor(daysAgo))})`,
+      reason,
+    });
 
     const isMinorFirstRelease = candidate.semver.patch === 0;
 
@@ -143,34 +151,35 @@ export function determineNodeUpdate(
           compareSemVer(r.semver, candidate.semver) > 0,
       );
 
-      // If a .1+ patch exists, we prefer the patch (which will be evaluated on its own iteration)
+      // If a .1+ patch exists, we prefer the patch (which will be evaluated on its own iteration).
+      // This never skips the newest candidate, so force still selects the newest release.
       if (hasFollowupPatch) {
         continue;
       }
+    }
 
-      // Initial .0 release requires minorCooldownDays (default 7 days)
-      if (daysAgo >= minorCooldownDays) {
-        return {
-          needsUpdate: true,
-          currentVersion: current.raw,
-          targetVersion: candidate.semver.raw,
-          releaseDate: candidate.release.date,
-          daysAgo: Math.floor(daysAgo),
-          reason: `Minor release .0 passed ${minorCooldownDays}-day cooldown (${daysAgo.toFixed(1)} days elapsed)`,
-        };
-      }
-    } else {
-      // Patch release requires patchCooldownDays (default 3 days)
-      if (daysAgo >= patchCooldownDays) {
-        return {
-          needsUpdate: true,
-          currentVersion: current.raw,
-          targetVersion: candidate.semver.raw,
-          releaseDate: candidate.release.date,
-          daysAgo: Math.floor(daysAgo),
-          reason: `Patch release passed ${patchCooldownDays}-day cooldown (${daysAgo.toFixed(1)} days elapsed)`,
-        };
-      }
+    // A security release skips the cooldown, judged by the candidate's own security flag
+    if (isSecurity) {
+      return select(
+        `Security release ${candidate.semver.raw} skips the cooldown (${daysAgo.toFixed(1)} days elapsed)`,
+        "Security release: cooldown skipped",
+      );
+    }
+
+    // Initial .0 release requires minorCooldownDays (default 7 days), a patch patchCooldownDays (default 3 days)
+    const cooldownDays = isMinorFirstRelease ? minorCooldownDays : patchCooldownDays;
+    if (daysAgo >= cooldownDays) {
+      return select(
+        `${isMinorFirstRelease ? "Minor release .0" : "Patch release"} passed ${cooldownDays}-day cooldown (${daysAgo.toFixed(1)} days elapsed)`,
+        `Passed ${cooldownDays}-day cooldown`,
+      );
+    }
+
+    if (options.force) {
+      return select(
+        `Update forced by options (${candidate.semver.raw})`,
+        "Cooldown bypassed by force",
+      );
     }
   }
 
@@ -228,6 +237,25 @@ export function updateMiseNodeVersion(rootDir: string, newVersion: string): void
 }
 
 /**
+ * Formats the GitHub Actions step outputs read by .github/workflows/update-node.yml.
+ */
+export function formatGithubOutputs(result: NodeUpdateResult): string {
+  if (!result.needsUpdate || !result.targetVersion) {
+    return "needs_update=false\n";
+  }
+  const outputs = [
+    `needs_update=true`,
+    `new_version=${result.targetVersion}`,
+    `old_version=${result.currentVersion}`,
+    `release_date=${result.releaseDate}`,
+    `days_ago=${result.daysAgo}`,
+    `security=${result.security === true}`,
+    `cooldown_status=${result.cooldownStatus}`,
+  ];
+  return `${outputs.join("\n")}\n`;
+}
+
+/**
  * Main execution function when run as CLI.
  */
 export async function main(args: string[] = process.argv.slice(2)): Promise<void> {
@@ -254,10 +282,13 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
   console.log(`Result: needsUpdate=${result.needsUpdate}`);
   console.log(`Reason: ${result.reason}`);
 
+  const githubOutput = process.env["GITHUB_OUTPUT"];
+
   if (result.needsUpdate && result.targetVersion) {
     console.log(
       `\n🎉 Target Version Found: ${result.targetVersion} (Released: ${result.releaseDate})`,
     );
+    console.log(`Cooldown: ${result.cooldownStatus}`);
 
     if (!isDryRun) {
       updateMiseNodeVersion(rootDir, result.targetVersion);
@@ -266,23 +297,12 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
     }
 
     // Set GitHub Actions outputs if running in CI
-    const githubOutput = process.env["GITHUB_OUTPUT"];
     if (githubOutput) {
-      const outputs = [
-        `needs_update=true`,
-        `new_version=${result.targetVersion}`,
-        `old_version=${result.currentVersion}`,
-        `release_date=${result.releaseDate}`,
-        `days_ago=${result.daysAgo}`,
-      ].join("\n");
-      fs.appendFileSync(githubOutput, `${outputs}\n`, "utf-8");
+      fs.appendFileSync(githubOutput, formatGithubOutputs(result), "utf-8");
       console.log("GitHub Actions step outputs configured.");
     }
-  } else {
-    const githubOutput = process.env["GITHUB_OUTPUT"];
-    if (githubOutput) {
-      fs.appendFileSync(githubOutput, "needs_update=false\n", "utf-8");
-    }
+  } else if (githubOutput) {
+    fs.appendFileSync(githubOutput, formatGithubOutputs(result), "utf-8");
   }
 }
 

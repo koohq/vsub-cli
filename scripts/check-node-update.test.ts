@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   compareSemVer,
   determineNodeUpdate,
+  formatGithubOutputs,
   type NodeRelease,
   parseSemVer,
   readCurrentNodeVersion,
@@ -136,6 +137,161 @@ describe("check-node-update", () => {
       expect(res.needsUpdate).toBe(true);
       expect(res.targetVersion).toBe("26.9.1");
       expect(res.reason).toContain("Patch release passed 3-day cooldown");
+    });
+
+    describe("security releases", () => {
+      const securityMinorReleases: NodeRelease[] = [
+        { version: "v26.15.0", date: "2026-12-07", security: true },
+        { version: "v26.14.0", date: "2026-11-30", security: false },
+        { version: "v26.13.1", date: "2026-11-10", security: true },
+      ];
+
+      it("selects a security .0 release without waiting for the cooldown", () => {
+        const res = determineNodeUpdate("26.14.0", securityMinorReleases, {
+          now: new Date("2026-12-09T00:00:00Z"),
+        });
+
+        expect(res).toMatchObject({
+          needsUpdate: true,
+          targetVersion: "26.15.0",
+          releaseDate: "2026-12-07",
+          daysAgo: 2,
+          security: true,
+          cooldownStatus: "Security release: cooldown skipped (2 days since release)",
+        });
+        expect(res.reason).toContain("Security release 26.15.0 skips the cooldown");
+      });
+
+      it("selects a security patch release on its release day", () => {
+        const res = determineNodeUpdate(
+          "26.8.1",
+          [
+            { version: "v26.8.2", date: "2026-09-09", security: true },
+            { version: "v26.8.1", date: "2026-08-26" },
+          ],
+          { now: new Date("2026-09-09T00:00:00Z") },
+        );
+
+        expect(res).toMatchObject({
+          needsUpdate: true,
+          targetVersion: "26.8.2",
+          security: true,
+          cooldownStatus: "Security release: cooldown skipped (0 days since release)",
+        });
+      });
+
+      it("selects an older security release while a newer regular release is in cooldown", () => {
+        const res = determineNodeUpdate(
+          "26.14.0",
+          [{ version: "v26.16.0", date: "2026-12-08", security: false }, ...securityMinorReleases],
+          { now: new Date("2026-12-09T00:00:00Z") },
+        );
+
+        expect(res).toMatchObject({ needsUpdate: true, targetVersion: "26.15.0", security: true });
+      });
+
+      it("keeps the cooldown for regular releases even when the current release was a security one", () => {
+        const releases: NodeRelease[] = [
+          { version: "v26.14.0", date: "2026-11-30", security: false },
+          { version: "v26.13.1", date: "2026-11-10", security: true },
+        ];
+
+        const res = determineNodeUpdate("26.13.1", releases, {
+          now: new Date("2026-12-01T00:00:00Z"),
+        });
+
+        expect(res.needsUpdate).toBe(false);
+        expect(res.targetVersion).toBe("26.14.0");
+        expect(res.reason).toContain("requires 7 days");
+        expect(res.security).toBeUndefined();
+        expect(res.cooldownStatus).toBeUndefined();
+      });
+
+      it("still prefers a later regular patch over a security .0 and waits for its cooldown", () => {
+        const releases: NodeRelease[] = [
+          { version: "v26.15.1", date: "2026-12-08", security: false },
+          ...securityMinorReleases,
+        ];
+
+        const holdRes = determineNodeUpdate("26.14.0", releases, {
+          now: new Date("2026-12-09T00:00:00Z"),
+        });
+        expect(holdRes.needsUpdate).toBe(false);
+        expect(holdRes.targetVersion).toBe("26.15.1");
+        expect(holdRes.reason).toContain("requires 3 days");
+
+        const passRes = determineNodeUpdate("26.14.0", releases, {
+          now: new Date("2026-12-11T00:00:00Z"),
+        });
+        expect(passRes).toMatchObject({
+          needsUpdate: true,
+          targetVersion: "26.15.1",
+          security: false,
+          cooldownStatus: "Passed 3-day cooldown (3 days since release)",
+        });
+      });
+    });
+
+    describe("cooldown status", () => {
+      it("reports a passed cooldown", () => {
+        const res = determineNodeUpdate("26.8.2", mockReleases, {
+          now: new Date("2026-09-24T00:00:00Z"),
+        });
+
+        expect(res.security).toBe(false);
+        expect(res.cooldownStatus).toBe("Passed 7-day cooldown (8 days since release)");
+      });
+
+      it("reports a forced update only when the cooldown was actually bypassed", () => {
+        const forcedRes = determineNodeUpdate("26.8.2", mockReleases, {
+          now: new Date("2026-09-17T00:00:00Z"),
+          force: true,
+        });
+        expect(forcedRes.cooldownStatus).toBe("Cooldown bypassed by force (1 day since release)");
+
+        const securityRes = determineNodeUpdate(
+          "26.8.2",
+          [{ version: "v26.9.0", date: "2026-09-16", security: true }, ...mockReleases.slice(1)],
+          { now: new Date("2026-09-17T00:00:00Z"), force: true },
+        );
+        expect(securityRes).toMatchObject({
+          targetVersion: "26.9.0",
+          security: true,
+          cooldownStatus: "Security release: cooldown skipped (1 day since release)",
+        });
+      });
+    });
+  });
+
+  describe("formatGithubOutputs", () => {
+    const currentRelease: NodeRelease = { version: "v26.8.2", date: "2026-09-09" };
+    const now = new Date("2026-09-18T00:00:00Z");
+
+    it("adds the security flag and cooldown status for an update", () => {
+      const res = determineNodeUpdate(
+        "26.8.2",
+        [{ version: "v26.9.0", date: "2026-09-16", security: true }, currentRelease],
+        { now },
+      );
+
+      expect(formatGithubOutputs(res)).toBe(
+        [
+          "needs_update=true",
+          "new_version=26.9.0",
+          "old_version=26.8.2",
+          "release_date=2026-09-16",
+          "days_ago=2",
+          "security=true",
+          "cooldown_status=Security release: cooldown skipped (2 days since release)",
+          "",
+        ].join("\n"),
+      );
+    });
+
+    it("writes only needs_update=false when no update is needed", () => {
+      const res = determineNodeUpdate("26.8.2", [currentRelease], { now });
+
+      expect(formatGithubOutputs(res)).toBe("needs_update=false\n");
     });
   });
 
