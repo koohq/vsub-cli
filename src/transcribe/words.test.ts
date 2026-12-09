@@ -48,6 +48,14 @@ function w(start: number, end: number, text: string): TimedText {
   return { start, end, text };
 }
 
+/** Builds one word per character, each lasting 0.1 seconds. */
+function characterWords(text: string, start: number, speaker?: string): TimedText[] {
+  return Array.from(text, (character, i) => ({
+    ...w(start + i / 10, start + (i + 1) / 10, character),
+    speaker,
+  }));
+}
+
 /** Builds `count` one-character words, `step` seconds each, starting at `startSec`. */
 function kanaWords(count: number, startSec: number, step = 0.1): TimedText[] {
   return Array.from({ length: count }, (_, i) =>
@@ -94,6 +102,192 @@ function timedPieces(pieces: string[], gaps: ReadonlyMap<number, number>): Timed
 }
 
 describe("buildEntriesFromWords", () => {
+  describe("punctuation at the start of mixed words", () => {
+    it.each<{
+      name: string;
+      words: TimedText[];
+      expected: Expected[];
+      options?: WordSegmentationOptions | undefined;
+    }>([
+      {
+        name: "moves a sentence end before a number with an internal comma",
+        words: [
+          ...characterWords("今日は雨です", 0),
+          w(1.3, 1.5, "。2、3"),
+          ...characterWords("日は続きます", 1.5),
+          w(2.1, 2.1, "。"),
+        ],
+        expected: [
+          [0, 1.3, "今日は雨です。"],
+          [1.3, 2.1, "2、3日は続きます。"],
+        ],
+      },
+      {
+        name: "cuts after a moved Japanese comma followed by a 0.9s pause",
+        words: [
+          ...characterWords("その背景にあるのが", 0),
+          w(1.8, 2, "、100"),
+          ...characterWords("年前の出来事です", 2),
+          w(2.8, 2.8, "。"),
+        ],
+        expected: [
+          [0, 1.8, "その背景にあるのが、"],
+          [1.8, 2.8, "100年前の出来事です。"],
+        ],
+      },
+      {
+        name: "moves the start forward when a split word contains a long pause",
+        words: [
+          ...characterWords("思えない", 0),
+          w(0.4, 4.4, "。C"),
+          ...characterWords("ランクなら逃げてくる", 4.4),
+          w(5.4, 5.4, "。"),
+        ],
+        expected: [
+          [0, 0.5, "思えない。"],
+          [2.9, 5.4, "Cランクなら逃げてくる。"],
+        ],
+      },
+      {
+        name: "preserves the start of a shorter split word",
+        words: [
+          ...characterWords("思えない", 0),
+          w(0.4, 1.4, "。C"),
+          ...characterWords("ランクなら逃げてくる", 1.4),
+          w(2.4, 2.4, "。"),
+        ],
+        expected: [
+          [0, 0.4, "思えない。"],
+          [0.4, 2.4, "Cランクなら逃げてくる。"],
+        ],
+      },
+      {
+        name: "moves a Chinese sentence end",
+        words: [
+          ...characterWords("今天下雨", 0),
+          w(0.9, 1.1, "。2"),
+          ...characterWords("天后放晴", 1.1),
+          w(1.5, 1.5, "。"),
+        ],
+        expected: [
+          [0, 0.9, "今天下雨。"],
+          [0.9, 1.5, "2天后放晴。"],
+        ],
+      },
+      {
+        name: "favors a moved Chinese comma when splitting by length",
+        words: [
+          ...characterWords("我们明天出发", 0),
+          w(0.6, 0.8, "，3"),
+          ...characterWords("点在门口见", 0.8),
+          w(1.3, 1.3, "。"),
+        ],
+        options: { maxLength: 8 },
+        expected: [
+          [0, 0.6, "我们明天出发，"],
+          [0.6, 1.3, "3点在门口见。"],
+        ],
+      },
+      {
+        name: "moves an ASCII question mark",
+        words: [
+          ...characterWords("本当にそう", 0),
+          w(0.8, 1, "?次"),
+          ...characterWords("は行こう", 1),
+        ],
+        expected: [
+          [0, 0.8, "本当にそう?"],
+          [0.8, 1.4, "次は行こう"],
+        ],
+      },
+      {
+        name: "moves a closing bracket after a sentence end",
+        words: [
+          w(0, 0.1, "「"),
+          ...characterWords("行くよ", 0.1),
+          w(0.4, 0.4, "。"),
+          w(0.6, 0.8, "」次"),
+          ...characterWords("は来週です", 0.8),
+          w(1.3, 1.3, "。"),
+        ],
+        expected: [
+          [0.1, 0.6, "「行くよ。」"],
+          [0.6, 1.3, "次は来週です。"],
+        ],
+      },
+      {
+        name: "keeps ellipses, middle dots and waves with the following text",
+        words: [
+          ...characterWords("そうです", 0),
+          w(0.4, 0.4, "。"),
+          w(0.6, 0.8, "…そう"),
+          w(0.8, 1, "・スミス"),
+          w(1, 1.2, "〜ね"),
+        ],
+        expected: [
+          [0, 0.6, "そうです。"],
+          [0.6, 1.2, "…そう・スミス〜ね"],
+        ],
+      },
+      {
+        name: "keeps mixed punctuation on the first word of a chunk",
+        words: [w(0, 0.2, "。2"), ...characterWords("日です", 0.2)],
+        expected: [[0, 0.5, "。2日です"]],
+      },
+      {
+        name: "keeps punctuation within a number",
+        words: [
+          ...characterWords("雨は", 0),
+          w(0.2, 0.4, "2、3"),
+          ...characterWords("日続く", 0.4),
+        ],
+        expected: [[0, 0.7, "雨は2、3日続く"]],
+      },
+      {
+        name: "moves the entire punctuation prefix and trims the remainder with reversed times",
+        words: [w(0, 0.5, "「行くよ"), w(0.6, 0.5, "!?」 次"), w(1.55, 1.95, "は来週です")],
+        expected: [
+          [0, 0.6, "「行くよ!?」"],
+          [0.6, 1.95, "次は来週です"],
+        ],
+      },
+      {
+        name: "keeps mixed punctuation with a pending opening bracket",
+        words: [w(0, 0.5, "そうです"), w(0.5, 0.5, "「"), w(0.6, 1.1, "。次です」")],
+        expected: [[0, 1.1, "そうです「。次です」"]],
+      },
+    ])("$name", ({ words, expected, options }) => {
+      expect(build(words, options)).toEqual(entries(expected));
+    });
+
+    it("moves punctuation across a speaker change and retains both speakers", () => {
+      const words = [
+        ...characterWords("今日は雨です", 0, "speaker_0"),
+        { ...w(0.9, 1.1, "。2"), speaker: "speaker_1" },
+        ...characterWords("日は続く", 1.1, "speaker_1"),
+      ];
+      const expected = entries([
+        [0, 0.9, "今日は雨です。"],
+        [0.9, 1.5, "2日は続く"],
+      ]);
+      expect(build(words)).toEqual(
+        expected.map((entry, index) => ({ ...entry, speaker: `speaker_${index}` })),
+      );
+    });
+
+    it.each<[string[], string]>([
+      [["at", "7", ".45,", "and"], "at 7 .45, and"],
+      [["3", ",000", "yen."], "3 ,000 yen."],
+      [["double", "-check", "the", "o", "'clock"], "double -check the o 'clock"],
+      [["only", "$20", "if", '"Fair', 'enough."'], 'only $20 if "Fair enough."'],
+      [["Mr", ".Smith", "is", ";here"], "Mr .Smith is ;here"],
+      [["at", "7", ":30"], "at 7 :30"],
+    ])("keeps ASCII continuations and other prefixes in %j", (pieces, expected) => {
+      const words = pieces.map((piece, index) => w(index * 0.3, (index + 1) * 0.3, piece));
+      expect(build(words)).toEqual(entries([[0, pieces.length * 0.3, expected]]));
+    });
+  });
+
   describe("Japanese bracket spans and modifiers", () => {
     it.each<[string, string, number, string[]]>([
       [

@@ -57,6 +57,9 @@ const QUOTE_LOOKAHEAD_WORDS = 8;
 const SENTENCE_END_REGEX = /[。．！？.!?…][」』）)"'”’]*$/u;
 const CLAUSE_END_REGEX = /[、，,；;：:・][」』）)"'”’]*$/u;
 const JAPANESE_COMMA_END_REGEX = /、[」』）)］\]｝}〉》】”’]*$/u;
+// Providers may attach the previous sentence's punctuation to the next word.
+// Exclude ASCII .,:; to preserve decimals, digit grouping, times, and word continuations.
+const LEADING_PUNCTUATION_REGEX = /^[。．、，！？；：!?」』）］｝〉》】]+/u;
 const CJK_FULLWIDTH_REGEX =
   /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/;
 
@@ -75,18 +78,18 @@ function toMs(seconds: number): number {
   return Math.round(seconds * 1000);
 }
 
-/** Step 1: trims, clamps and attaches punctuation-only words to their neighbours. */
+/** Step 1: trims words, clamps their timing and reattaches punctuation. */
 function prepareWords(rawWords: TimedText[]): Word[] {
   const words: Word[] = [];
   let pendingPrefix = "";
 
   for (const raw of rawWords) {
-    const text = raw.text.trim();
+    let text = raw.text.trim();
     if (!text) continue;
 
+    const last = pendingPrefix === "" ? words[words.length - 1] : undefined;
     if (PUNCTUATION_ONLY_REGEX.test(text)) {
-      const last = words[words.length - 1];
-      if (last && pendingPrefix === "" && !OPENING_BRACKET_ONLY_REGEX.test(text)) {
+      if (last && !OPENING_BRACKET_ONLY_REGEX.test(text)) {
         last.text += text;
       } else {
         pendingPrefix += text;
@@ -94,8 +97,16 @@ function prepareWords(rawWords: TimedText[]): Word[] {
       continue;
     }
 
-    const startMs = toMs(raw.start);
-    const endMs = Math.min(Math.max(toMs(raw.end), startMs), startMs + MAX_WORD_MS);
+    let startMs = toMs(raw.start);
+    let endMs = Math.max(toMs(raw.end), startMs);
+    const prefix = last && LEADING_PUNCTUATION_REGEX.exec(text)?.[0];
+    if (last && prefix) {
+      last.text += prefix;
+      text = text.slice(prefix.length).trimStart();
+      startMs = Math.max(startMs, endMs - MAX_WORD_MS);
+    } else {
+      endMs = Math.min(endMs, startMs + MAX_WORD_MS);
+    }
     words.push({ text: pendingPrefix + text, startMs, endMs, speaker: raw.speaker });
     pendingPrefix = "";
   }
