@@ -276,7 +276,7 @@ function addTextTaskOptions(command: Command, texts: TextTaskOptionTexts): Comma
   return addLlmProviderOptions(command)
     .option(
       "--diarize",
-      "Ask OpenRouter's elevenlabs/scribe models for speaker labels, so the transcript cache matches the main command (labels are not used for chapters or summaries)",
+      "Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels, so the transcript cache matches the main command (labels are not used for chapters or summaries)",
     )
     .option(
       "--no-diarize",
@@ -391,7 +391,7 @@ function addMediaOptions(command: Command): Command {
   command
     .option(
       "--diarize",
-      "Ask OpenRouter's elevenlabs/scribe models for speaker labels and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)",
+      "Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)",
     )
     .option(
       "--no-diarize",
@@ -825,7 +825,7 @@ export function createProgram(): Command {
     )
     .option(
       "--diarize <boolean>",
-      "Ask OpenRouter's elevenlabs/scribe models for speaker labels by default in the main command, batch, chapters, and summarize (true/false)",
+      "Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels by default in the main command, batch, chapters, and summarize (true/false)",
     )
     .option("--max-length <chars>", "Default max characters per subtitle entry (e.g. 60)")
     .option(

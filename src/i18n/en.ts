@@ -63,7 +63,7 @@ export const en = {
     sceneNotesFailed: (lang: string, reason: string) =>
       `Could not write scene notes for ${lang}; translating without them (${reason})`,
     diarizeUnsupported: (model: string) =>
-      `Speaker labels (--diarize) are only requested from OpenRouter's elevenlabs/scribe models; not requested for "${model}".`,
+      `Speaker labels (--diarize) are only requested from OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5; not requested for "${model}".`,
     translationSaved: (lang: string, saved: number, total: number) =>
       `ℹ️ Saved ${saved}/${total} chunks of the ${lang} translation. Run the same command again to continue from there.`,
     translationResuming: (lang: string, saved: number, total: number) =>

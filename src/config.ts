@@ -113,7 +113,7 @@ export interface AppConfig {
   maxLength?: number | undefined;
   /** Transcript refinement: VSUB_REFINE, then the config file. */
   refine?: boolean | undefined;
-  /** Speaker detection: VSUB_DIARIZE, then the config file; only sent to OpenRouter Scribe. */
+  /** Speaker detection: VSUB_DIARIZE, then the config file; only sent to OpenRouter models accepted by supportsOpenRouterDiarize(). */
   diarize?: boolean | undefined;
   autoContext?: boolean | undefined;
   burnPosition?: string | undefined;

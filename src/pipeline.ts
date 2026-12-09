@@ -66,6 +66,7 @@ import {
 import { LLM_PROVIDER_LABELS, type LlmProvider } from "./text/providers.js";
 import { createTextModel, formatTextModelVerboseLine, resolveLlmSettings } from "./text/select.js";
 import { generateChapters, generateSummary } from "./text/tasks.js";
+import { supportsOpenRouterDiarize } from "./transcribe/openrouter.js";
 import {
   assertSttSettingsReady,
   createTranscriber,
@@ -322,7 +323,7 @@ export function resolveTranscriptionContext(
   let diarize = false;
   let diarizeWarning: string | undefined;
   if (stt.provider === "openrouter" && resolveDiarize(overrides?.diarize, rawConfig.diarize)) {
-    if (stt.model.trim().toLowerCase().startsWith("elevenlabs/scribe")) {
+    if (supportsOpenRouterDiarize(stt.model)) {
       diarize = true;
     } else {
       diarizeWarning = getI18n(lang).pipeline.diarizeUnsupported(stt.model);

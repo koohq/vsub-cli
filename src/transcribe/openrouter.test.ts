@@ -7,6 +7,7 @@ import {
   DEFAULT_OPENROUTER_STT_MODEL,
   OPENROUTER_LIMITS,
   OPENROUTER_STT_PROFILE,
+  supportsOpenRouterDiarize,
 } from "./openrouter.js";
 import { createTranscriber } from "./select.js";
 import { transcribeAudioSegments } from "./transcriber.js";
@@ -18,6 +19,21 @@ function jsonResponse(status: number, body: unknown): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+it.each([
+  ["elevenlabs/scribe-v2", true],
+  [" ElevenLabs/Scribe-v2 ", true],
+  ["elevenlabs/scribe-v2-medical", true],
+  ["microsoft/mai-transcribe-2.5", true],
+  [" Microsoft/MAI-Transcribe-2.5 ", true],
+  ["microsoft/mai-transcribe-2", false],
+  ["microsoft/mai-transcribe-2.5-preview", false],
+  ["microsoft/mai-transcribe-2.50", false],
+  ["openai/whisper-1", false],
+  ["", false],
+] as const)("supports diarization for OpenRouter model %j: %s", (model, supported) => {
+  expect(supportsOpenRouterDiarize(model)).toBe(supported);
+});
 
 describe("openrouter.ts", () => {
   it.each([false, true])("requests and reads speakers only when enabled (%s)", async (diarize) => {
@@ -154,6 +170,46 @@ describe("openrouter.ts", () => {
   });
 
   describe("end-to-end segment transcription wiring", () => {
+    it("requests MAI 2.5 speakers and prefixes numeric word speakers with chunk numbers", async () => {
+      const firstWord = { word: "Hello", start: 0, end: 0.5, speaker: 0 };
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            words: [firstWord, { word: "There", start: 0.5, end: 1, speaker: 1 }],
+            segments: [
+              { text: "Hello", start: 0, end: 0.5, speaker: 0 },
+              { text: "There", start: 0.5, end: 1, speaker: 1 },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            words: [firstWord],
+            segments: [{ text: "Hello", start: 0, end: 0.5, speaker: 0 }],
+          }),
+        );
+      const transcriber = createOpenRouterTranscriber("test-key", { fetch });
+      const result = await transcribeAudioSegments(
+        [audioPathA, audioPathB],
+        transcriber,
+        false,
+        undefined,
+        { model: "microsoft/mai-transcribe-2.5", durations: [1, 1], diarize: true },
+      );
+      expect(fetch).toHaveBeenCalledTimes(2);
+      for (const [, init] of fetch.mock.calls) {
+        const form = init.body as FormData;
+        expect(form.get("model")).toBe("microsoft/mai-transcribe-2.5");
+        expect(form.get("diarize")).toBe("true");
+      }
+      expect(result.entries.map(({ speaker }) => speaker)).toEqual([
+        "1/speaker_0",
+        "1/speaker_1",
+        "2/speaker_0",
+      ]);
+    });
+
     it("should normalize 'jpn' to 'ja', apply chunk offsets, and build entries from words", async () => {
       const mockFetch = vi
         .fn()

@@ -23,6 +23,16 @@ export const OPENROUTER_STT_PROFILE: OpenAICompatibleSttProfile = {
   requestTimeoutMs: 120_000,
 };
 
+// These models return word speakers with vsub's multipart diarize=true request.
+// Keep MAI variants out until verified: unsupported models fail transcription with HTTP 400.
+export function supportsOpenRouterDiarize(model: string): boolean {
+  const normalizedModel = model.trim().toLowerCase();
+  return (
+    normalizedModel.startsWith("elevenlabs/scribe") ||
+    normalizedModel === "microsoft/mai-transcribe-2.5"
+  );
+}
+
 export function createOpenRouterTranscriber(
   apiKey: string,
   deps?: OpenAICompatibleDeps,

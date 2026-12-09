@@ -65,7 +65,7 @@ export const ja: typeof en = {
     sceneNotesFailed: (lang: string, reason: string) =>
       `${lang} の場面メモを作れませんでした。メモなしで翻訳します（${reason}）`,
     diarizeUnsupported: (model: string) =>
-      `話者の判別（--diarize）は、OpenRouter の elevenlabs/scribe のモデルにだけ頼みます。「${model}」には頼みません。`,
+      `話者の判別（--diarize）は、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 にだけ頼みます。「${model}」には頼みません。`,
     translationSaved: (lang: string, saved: number, total: number) =>
       `ℹ️ ${lang} の翻訳は ${total} チャンクのうち ${saved} を保存しました。同じコマンドをもう一度実行すると、続きから翻訳します。`,
     translationResuming: (lang: string, saved: number, total: number) =>

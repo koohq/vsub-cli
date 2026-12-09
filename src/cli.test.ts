@@ -614,6 +614,42 @@ describe("CLI integration harness", () => {
         expect(help).not.toContain("--openai-compatible-llm-reasoning-effort");
       },
     );
+    it.each([
+      [
+        "main",
+        " and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)",
+      ],
+      [
+        "batch",
+        " and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)",
+      ],
+      [
+        "chapters",
+        ", so the transcript cache matches the main command (labels are not used for chapters or summaries)",
+      ],
+      [
+        "summarize",
+        ", so the transcript cache matches the main command (labels are not used for chapters or summaries)",
+      ],
+      [
+        "config set",
+        " by default in the main command, batch, chapters, and summarize (true/false)",
+      ],
+    ])("documents speaker labels in %s help", (name, suffix) => {
+      const program = createProgram();
+      const command =
+        name === "main"
+          ? program
+          : name === "config set"
+            ? program.commands
+                .find((cmd) => cmd.name() === "config")
+                ?.commands.find((cmd) => cmd.name() === "set")
+            : program.commands.find((cmd) => cmd.name() === name);
+      const help = stripVTControlCharacters(command?.helpInformation() ?? "").replace(/\s+/g, " ");
+      expect(help).toContain(
+        `Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels${suffix}`,
+      );
+    });
     it("places all compatible config flags after the OpenRouter model", () => {
       const command = createProgram()
         .commands.find((cmd) => cmd.name() === "config")

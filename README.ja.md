@@ -318,7 +318,7 @@ Options:
   --save-original               翻訳した字幕と一緒に、文字起こしした原文の字幕も保存する (既定: false)
   --refine                      翻訳の前に、文章の生成モデルで文字起こしの認識の誤りを直す (既定: VSUB_REFINE、設定ファイル、または無効。--glossary、--prompt、--context を使う。時刻と行数は変えない)
   --no-refine                   VSUB_REFINE や設定ファイルで有効になっていても、文字起こしを修正しない
-  --diarize                     OpenRouter の elevenlabs/scribe のモデルに話者の判別を頼み、翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
+  --diarize                     OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 に話者の判別を頼み、翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
   --no-diarize                  VSUB_DIARIZE や設定ファイルで有効になっていても、話者の判別を頼まない
   --force-translate             検出した言語が翻訳先と同じでも翻訳する (既定: false)
   --no-update-check             新しいバージョンの確認をしない (既定: false)
@@ -496,7 +496,7 @@ vsub talk.mp4 -t ja --auto-context --verbose
 
 #### 話者の判別（`--diarize`）
 
-話者の判別は、`--diarize`（メインと `vsub batch`）、`VSUB_DIARIZE=true`、または `vsub config set --diarize true` で有効にします。1 回だけ外すときは `--no-diarize` を使います。優先順位は `--diarize` / `--no-diarize` → 環境変数 → 設定ファイル → 無効です。OpenRouter の `elevenlabs/scribe` のモデルだけに頼みます。OpenRouter のほかのモデルでは文字起こし時に警告を出して頼まず、Groq と `openai-compatible` は話者なしで処理します。
+話者の判別は、`--diarize`（メインと `vsub batch`）、`VSUB_DIARIZE=true`、または `vsub config set --diarize true` で有効にします。1 回だけ外すときは `--no-diarize` を使います。優先順位は `--diarize` / `--no-diarize` → 環境変数 → 設定ファイル → 無効です。OpenRouter の `elevenlabs/scribe` のモデルと `microsoft/mai-transcribe-2.5` だけに頼みます。OpenRouter のほかのモデルでは文字起こし時に警告を出して頼まず、Groq と `openai-compatible` は話者なしで処理します。
 
 話者が変わる所でも字幕を切り、ラベルを翻訳に渡して、誰の発話かを示します。ラベルだけでは話者どうしの関係は伝わらないため、丁寧さや呼び方には背景メモ（`--context` か `--auto-context`）のほうが効きます。SRT・VTT・TXT・JSON の字幕ファイルには話者を出しません。`--refine` の依頼文にも入れず、修正後もラベルを保って翻訳に渡します。自動の判別なので、間違えることがあります。
 

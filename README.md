@@ -316,7 +316,7 @@ Options:
   --save-original               Save original transcription subtitle file alongside the result (default: false)
   --refine                      Correct speech recognition errors in the transcript with the text generation model before translation (default: VSUB_REFINE, config, or off; uses --glossary, --prompt, and --context; timing and line count are kept)
   --no-refine                   Do not refine the transcript, even if VSUB_REFINE or the config turns it on
-  --diarize                     Ask OpenRouter's elevenlabs/scribe models for speaker labels and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
+  --diarize                     Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
   --no-diarize                  Do not ask for speaker labels, even if VSUB_DIARIZE or the config turns them on
   --force-translate             Force translation even if detected language matches target language (default: false)
   --no-update-check             Disable checking for new version updates (default: false)
@@ -494,7 +494,7 @@ vsub talk.mp4 -t ja --auto-context --verbose
 
 #### Speaker Labels (`--diarize`)
 
-Speaker detection is opt-in: use `--diarize` (main command and `vsub batch`), `VSUB_DIARIZE=true`, or `vsub config set --diarize true`; `--no-diarize` turns it off for one run. Priority is `--diarize` / `--no-diarize` → environment → config → off. Only OpenRouter's `elevenlabs/scribe` models receive the request; other OpenRouter models show a warning when transcribing, while Groq and `openai-compatible` continue without speaker labels.
+Speaker detection is opt-in: use `--diarize` (main command and `vsub batch`), `VSUB_DIARIZE=true`, or `vsub config set --diarize true`; `--no-diarize` turns it off for one run. Priority is `--diarize` / `--no-diarize` → environment → config → off. Only OpenRouter's `elevenlabs/scribe` models and `microsoft/mai-transcribe-2.5` receive the request; other OpenRouter models show a warning when transcribing, while Groq and `openai-compatible` continue without speaker labels.
 
 Subtitles also split where the speaker changes, and the labels are passed to translation to show who is speaking. Labels alone do not say how the speakers relate to each other, so for politeness and forms of address, background notes (`--context` or `--auto-context`) matter more. Labels are never written to SRT, VTT, TXT, or JSON subtitle files. `--refine` preserves labels for translation without including them in its prompt. Automatic detection can be wrong.
 
