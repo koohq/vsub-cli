@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.13.0](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.12.2...vsub-cli-v1.13.0) (2026-12-10)
+
+
+### Features
+
+* embed chapters into videos with vsub embed --chapters ([9f6e7be](https://github.com/koohq/vsub-cli/commit/9f6e7be88e933e75a82c6137b289d018626d58a8))
+* request speaker labels from microsoft/mai-transcribe-2.5 ([17906a1](https://github.com/koohq/vsub-cli/commit/17906a192959fecf2dbf49f66247a7271d8f285c))
+* transcribe with microsoft/mai-transcribe-2.5 by default on OpenRouter ([d3c545c](https://github.com/koohq/vsub-cli/commit/d3c545c478dd679be40a034f07afdfe19ac70829))
+
+
+### Bug Fixes
+
+* avoid breaking CJK subtitle lines in the middle of a word ([b918920](https://github.com/koohq/vsub-cli/commit/b91892036689c52ce8b274871c26b09ca20aaad5))
+* describe chapter-only embedding in vsub embed progress and summary ([8143778](https://github.com/koohq/vsub-cli/commit/8143778d4a90fc3111f425761010bed5330e0b33))
+* keep all burn tracks on FFmpeg releases before 9 ([5d2b318](https://github.com/koohq/vsub-cli/commit/5d2b31887f65eecde0ba33d4cae3b90f278aa884))
+* keep closing brackets with their sentence when reflowing Chinese and Korean subtitles ([dd39135](https://github.com/koohq/vsub-cli/commit/dd39135f83f41382da68babfc02fc0858f8431c2))
+* keep every audio track, cover art and chapters when burning subtitles ([8d25473](https://github.com/koohq/vsub-cli/commit/8d25473f0a10bedf0142191b95429d79da8ef52f))
+* keep Japanese particles with the preceding word when splitting subtitle lines ([e5c6264](https://github.com/koohq/vsub-cli/commit/e5c6264755a3a0fa8189f938ac414fc47e61b0da))
+* keep Japanese quote continuations on the same subtitle line ([aab910a](https://github.com/koohq/vsub-cli/commit/aab910a25479791a7321f0b559e75830f827a8e3))
+* keep QuickTime chapter tracks when embedding into MP4, M4V and MOV ([310613a](https://github.com/koohq/vsub-cli/commit/310613ae77c2fab765c1c0c4b0eef012bbc30641))
+* keep short bracketed phrases and Japanese adnominals together on subtitle lines ([5a43bf7](https://github.com/koohq/vsub-cli/commit/5a43bf70f043fb136671cc6599e714cd9d86b46f))
+* move punctuation glued to the next word back to the previous word ([3ccd80b](https://github.com/koohq/vsub-cli/commit/3ccd80bc459730c988997a49ceb3fc41e413b3e7))
+* start a new Japanese subtitle line at a long pause after a comma ([0855af2](https://github.com/koohq/vsub-cli/commit/0855af2da6e76f44478f2534ce6ffe15fa9e5c15))
+
 ## [1.12.2](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.12.1...vsub-cli-v1.12.2) (2026-12-03)
 
 
