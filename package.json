@@ -1,6 +1,6 @@
 {
   "name": "vsub-cli",
-  "version": "1.12.2",
+  "version": "1.13.0",
   "packageManager": "pnpm@12.26.0",
   "description": "CLI tool to extract audio, transcribe speech via OpenRouter or Groq, and generate translated subtitles, chapters and summaries with Gemini",
   "type": "module",
