@@ -1,7 +1,7 @@
 {
   "name": "vsub-cli",
   "version": "1.13.0",
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "description": "CLI tool to extract audio, transcribe speech via OpenRouter or Groq, and generate translated subtitles, chapters and summaries with Gemini",
   "type": "module",
   "bin": {
@@ -76,13 +76,13 @@
     "picocolors": "^1.1.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@tsconfig/node26": "^26.0.1",
-    "@tsconfig/strictest": "^2.0.8",
+    "@biomejs/biome": "^2.6.11",
+    "@tsconfig/node26": "^26.0.2",
+    "@tsconfig/strictest": "^2.0.9",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
