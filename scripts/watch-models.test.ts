@@ -3,7 +3,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL } from "../src/config.js";
 import { DEFAULT_OPENROUTER_LLM_MODEL } from "../src/text/openrouter.js";
-import { DEFAULT_OPENROUTER_STT_MODEL } from "../src/transcribe/openrouter.js";
+import {
+  DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
+  DEFAULT_OPENROUTER_STT_MODEL,
+} from "../src/transcribe/openrouter.js";
 import * as watcher from "./watch-models.js";
 import {
   buildIssueContent,
@@ -371,6 +374,7 @@ function setupWatcher() {
   );
   const issueChecker = vi.fn().mockResolvedValue(false);
   const issueCreator = vi.fn().mockResolvedValue(true);
+  const timestampChecker = vi.fn().mockResolvedValue("supported");
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const append = vi.spyOn(fs, "appendFileSync").mockImplementation(() => {});
   const options = {
@@ -381,6 +385,7 @@ function setupWatcher() {
     fetchOpenRouterStt: fetchers[3],
     issueChecker,
     issueCreator,
+    timestampChecker,
   };
   return { fetchers, issueChecker, issueCreator, log, append, options };
 }
@@ -433,6 +438,83 @@ describe("catalog fetching without real services", () => {
     vi.stubGlobal("fetch", fetch);
     return fetch;
   }
+
+  it.each([
+    ["supported", [["json"], ["json", "verbose_json"]]],
+    ["unsupported", [["json"]]],
+    ["unsupported", [[]]],
+  ])("reports timestamp support as %s for formats %j", async (expected, formats) => {
+    const fetch = mockResponse({
+      output_modalities: formats.map((values) => ({
+        supported_parameters: { response_format: { values } },
+      })),
+    });
+    expect(await watcher.checkOpenRouterTimestampSupport("test/model-1")).toBe(expected);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://openrouter.ai/api/v1/audio/transcriptions/models/test/model-1",
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it("encodes each model ID segment separately", async () => {
+    const fetch = mockResponse({}, 404);
+    expect(await watcher.checkOpenRouterTimestampSupport("test/model ?#")).toBe("unknown");
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://openrouter.ai/api/v1/audio/transcriptions/models/test/model%20%3F%23",
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it.each([
+    {},
+    { output_modalities: "transcription" },
+    { output_modalities: [{ supported_parameters: {} }] },
+    {
+      output_modalities: [],
+      endpoints: [
+        {
+          output_modalities: [
+            { supported_parameters: { response_format: { values: ["verbose_json"] } } },
+          ],
+        },
+      ],
+    },
+  ])("reports unknown for missing top-level formats (%j)", async (data) => {
+    mockResponse(data);
+    expect(await watcher.checkOpenRouterTimestampSupport("test/model-1")).toBe("unknown");
+  });
+
+  it("reports unknown when the timestamp request fails or returns invalid JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("test failure")));
+    expect(await watcher.checkOpenRouterTimestampSupport("test/model-1")).toBe("unknown");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{")));
+    expect(await watcher.checkOpenRouterTimestampSupport("test/model-1")).toBe("unknown");
+  });
+
+  it("keeps raw prompt and completion prices and drops malformed pricing", async () => {
+    const prices = [
+      { prompt: "0.10", completion: 0, audio: "1" },
+      "wrong",
+      { completion: "0" },
+      { prompt: false, completion: "0" },
+      { prompt: "0.1", completion: null },
+      { prompt: " ", completion: "0" },
+    ];
+    mockResponse({
+      data: prices.map((pricing, index) => ({ id: `test/model-${index}`, pricing })),
+    });
+    const result = await watcher.fetchOpenRouterSttCandidateModels();
+    if (result.status !== "ok") throw new Error("Expected catalog");
+    expect(result.allModels.map((model) => model.pricing)).toEqual([
+      { prompt: "0.10", completion: "0" },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(result.candidateModels[0]?.pricing).toEqual({ prompt: "0.10", completion: "0" });
+  });
 
   it("filters OpenRouter text, retaining the full catalog for default checks", async () => {
     const ids = [
@@ -596,6 +678,65 @@ describe("catalog fetching without real services", () => {
 });
 
 describe("four-provider watcher", () => {
+  it.each(["supported", "unknown"])(
+    "keeps a new transcription model with %s timestamp support",
+    async (support) => {
+      const ctx = setupWatcher();
+      const id = "test/model-1";
+      ctx.fetchers[3]?.mockResolvedValue(
+        success(profiles[3].provider, [profiles[3].defaultId, id]),
+      );
+      ctx.options.timestampChecker.mockResolvedValue(support);
+      const results = await runModelWatcher(ctx.options);
+      expect(ctx.issueCreator).toHaveBeenCalledTimes(1);
+      expect(results[3]?.createdIssues).toEqual([id]);
+      if (support === "unknown") {
+        expect(ctx.log).toHaveBeenCalledWith(
+          expect.stringContaining(`Could not confirm timestamp support for ${id}`),
+        );
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "skips transcription models without timestamps (dry-run=%s)",
+    async (dryRun) => {
+      const ctx = setupWatcher();
+      const id = "test/model-1";
+      ctx.fetchers[3]?.mockResolvedValue(
+        success(profiles[3].provider, [profiles[3].defaultId, id]),
+      );
+      ctx.options.timestampChecker.mockImplementation(async (modelId: string) => {
+        expect(modelId).toBe(id);
+        expect(ctx.issueChecker).toHaveBeenCalledTimes(1);
+        return "unsupported";
+      });
+      const results = await runModelWatcher({ ...ctx.options, dryRun });
+      expect(ctx.options.timestampChecker).toHaveBeenCalledExactlyOnceWith(id);
+      expect(ctx.issueCreator).not.toHaveBeenCalled();
+      expect(results[3]?.skippedNoTimestamps).toEqual([id]);
+      expect(results[3]?.createdIssues).toEqual([]);
+      const log = ctx.log.mock.calls.flat().join("\n");
+      expect(log).toContain(`Skipping ${id}: no verbose_json`);
+      expect(log).not.toContain(`[DRY RUN] Would create issue for: ${id}`);
+    },
+  );
+
+  it("only checks timestamps for new transcription notifications without an existing issue", async () => {
+    const ctx = setupWatcher();
+    const id = "test/model-1";
+    ctx.fetchers[3]?.mockResolvedValue(success(profiles[3].provider, [id]));
+    ctx.fetchers[2]?.mockResolvedValue(
+      success(profiles[2].provider, [profiles[2].defaultId, "google/gemini-9-test"]),
+    );
+    ctx.issueChecker.mockImplementation(async (title: string) => title.endsWith(id));
+    const results = await runModelWatcher(ctx.options);
+    expect(ctx.options.timestampChecker).not.toHaveBeenCalled();
+    expect(results[3]?.skippedIssues).toEqual([id]);
+    expect(results[3]?.defaultNotifications).toHaveLength(1);
+    expect(results[2]?.createdIssues).toEqual(["google/gemini-9-test"]);
+  });
+
   it("keeps ElevenLabs Scribe v2 known after changing the OpenRouter STT default", () => {
     expect(DEFAULT_OPENROUTER_STT_MODEL).not.toBe("elevenlabs/scribe-v2");
     expect(watcher.KNOWN_OPENROUTER_STT_MODELS.has("elevenlabs/scribe-v2")).toBe(true);
@@ -762,6 +903,10 @@ describe("four-provider watcher", () => {
       vi.stubEnv("GITHUB_STEP_SUMMARY", "test-summary.md");
       ctx.fetchers[1]?.mockResolvedValue({ status: "unavailable", reason: "test failure" });
       ctx.fetchers[0]?.mockResolvedValue(success("Gemini", ["test-other"], []));
+      ctx.fetchers[3]?.mockResolvedValue(
+        success(profiles[3].provider, [profiles[3].defaultId, "test/model-1"]),
+      );
+      ctx.options.timestampChecker.mockResolvedValue("unsupported");
       await runModelWatcher({ ...ctx.options, writeSummary, dryRun: true });
       expect(ctx.append).toHaveBeenCalledTimes(writeSummary ? 1 : 0);
       if (writeSummary) {
@@ -773,9 +918,132 @@ describe("four-provider watcher", () => {
         });
         expect(md).toContain("| **Groq** | unavailable");
         expect(md).toContain("| **Gemini** | ok | 0 | 0 | 0 | 0 | 1 |");
+        expect(md).toContain("Default Notifications | Skipped (No Timestamps) |");
+        expect(md).toContain("| **Gemini** | ok | 0 | 0 | 0 | 0 | 1 | 0 |");
+        expect(md).toContain("| **OpenRouter (transcription)** | ok | 2 | 1 | 0 | 0 | 0 | 1 |");
+        expect(md).toContain(
+          "| **Groq** | unavailable | skipped | skipped | skipped | skipped | skipped | skipped |",
+        );
       }
     },
   );
+});
+
+describe("default OpenRouter price notifications", () => {
+  const priceProfiles = [
+    { ...profiles[2], index: 2 },
+    { ...profiles[3], index: 3 },
+    {
+      ...profiles[3],
+      index: 3,
+      defaultId: DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
+      constant: "DEFAULT_OPENROUTER_DIARIZE_STT_MODEL",
+    },
+  ] as const;
+  const changedPrice = { prompt: "9.50", completion: "0" };
+  let ctx: ReturnType<typeof setupWatcher>;
+
+  beforeEach(() => {
+    ctx = setupWatcher();
+  });
+
+  function setPrice(p: (typeof priceProfiles)[number], pricing?: watcher.OpenRouterPrice) {
+    const fetched = success(p.provider, [profiles[p.index].defaultId], []);
+    if (fetched.status !== "ok") throw new Error("Expected catalog");
+    const models = fetched.allModels.filter((model) => model.id !== p.defaultId);
+    fetched.allModels = [...models, { id: p.defaultId, provider: p.provider, pricing }];
+    ctx.fetchers[p.index]?.mockResolvedValue(fetched);
+  }
+
+  it.each(priceProfiles)("has a reviewed baseline for $constant", (p) => {
+    expect(watcher.KNOWN_OPENROUTER_PRICES).toHaveProperty([p.defaultId]);
+  });
+
+  it.each(priceProfiles)("ignores equivalent prices for $constant", async (p) => {
+    const price = watcher.KNOWN_OPENROUTER_PRICES?.[p.defaultId];
+    setPrice(p, price && { ...price, prompt: Number(price.prompt).toExponential() });
+    await runModelWatcher(ctx.options);
+    expect(ctx.issueChecker).not.toHaveBeenCalled();
+    expect(ctx.issueCreator).not.toHaveBeenCalled();
+  });
+
+  it.each(priceProfiles)("reports both prices for $constant", async (p) => {
+    setPrice(p, changedPrice);
+    const results = await runModelWatcher(ctx.options);
+    const title = `⚠️ [Model Watch] Default OpenRouter model price changed: ${p.defaultId} (prompt 9.50, completion 0)`;
+    expect(ctx.issueChecker).toHaveBeenCalledExactlyOnceWith(title);
+    expect(ctx.issueCreator).toHaveBeenCalledTimes(1);
+    const issue = ctx.issueCreator.mock.calls[0]?.[0];
+    const previous = watcher.KNOWN_OPENROUTER_PRICES[p.defaultId];
+    expect(issue.title).toBe(title);
+    for (const text of [
+      p.provider,
+      p.defaultId,
+      p.constant,
+      p.file,
+      p.url,
+      "KNOWN_OPENROUTER_PRICES",
+      `https://openrouter.ai/${p.defaultId}`,
+      "| Field | Last reviewed | Now |",
+      `| prompt | ${previous?.prompt} | 9.50 |`,
+      `| completion | ${previous?.completion} | 0 |`,
+    ]) {
+      expect(issue.body).toContain(text);
+    }
+    expect(results[p.index]?.defaultNotifications).toEqual([title]);
+    expect(ctx.options.timestampChecker).not.toHaveBeenCalled();
+  });
+
+  it("reports a completion-only change in dry-run", async () => {
+    const p = priceProfiles[0];
+    const price = watcher.KNOWN_OPENROUTER_PRICES?.[p.defaultId];
+    setPrice(p, { prompt: price?.prompt ?? "0.1", completion: "7" });
+    const results = await runModelWatcher({ ...ctx.options, dryRun: true });
+    expect(ctx.issueChecker).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("completion 7"),
+    );
+    expect(ctx.issueCreator).not.toHaveBeenCalled();
+    expect(results[p.index]?.defaultNotifications).toEqual([ctx.issueChecker.mock.calls[0]?.[0]]);
+  });
+
+  it("deduplicates repeated prices and reports a subsequent change", async () => {
+    const titles = new Set<string>();
+    ctx.issueChecker.mockImplementation(async (title: string) => titles.has(title));
+    ctx.issueCreator.mockImplementation(async ({ title }: watcher.IssueContent) => {
+      titles.add(title);
+      return true;
+    });
+    const p = priceProfiles[0];
+    setPrice(p, changedPrice);
+    await runModelWatcher(ctx.options);
+    await runModelWatcher(ctx.options);
+    expect(ctx.issueCreator).toHaveBeenCalledTimes(1);
+    setPrice(p, { ...changedPrice, prompt: "8" });
+    await runModelWatcher(ctx.options);
+    expect(ctx.issueCreator).toHaveBeenCalledTimes(2);
+    expect([...titles][1]).toContain("(prompt 8, completion 0)");
+  });
+
+  it("warns when a listed default lacks pricing", async () => {
+    await runModelWatcher(ctx.options);
+    expect(ctx.issueChecker).not.toHaveBeenCalled();
+    expect(ctx.issueCreator).not.toHaveBeenCalled();
+    expect(ctx.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^::warning::.*OpenRouter.*missing catalog pricing/),
+    );
+  });
+
+  it("warns when a model lacks a reviewed price", () => {
+    expect(
+      watcher.buildOpenRouterPriceIssue(
+        { id: "test/model-1", provider: "OpenRouter (text)", pricing: changedPrice },
+        "DEFAULT_OPENROUTER_LLM_MODEL",
+      ),
+    ).toBeUndefined();
+    expect(ctx.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^::warning::.*test\/model-1.*missing reviewed price/),
+    );
+  });
 });
 
 describe("provider-specific issue content", () => {

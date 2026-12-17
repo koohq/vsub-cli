@@ -6,9 +6,17 @@ import { execa } from "execa";
 import Groq from "groq-sdk";
 import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL } from "../src/config.js";
 import { DEFAULT_OPENROUTER_LLM_MODEL } from "../src/text/openrouter.js";
-import { DEFAULT_OPENROUTER_STT_MODEL } from "../src/transcribe/openrouter.js";
+import {
+  DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
+  DEFAULT_OPENROUTER_STT_MODEL,
+} from "../src/transcribe/openrouter.js";
 
 type Provider = "Gemini" | "Groq" | "OpenRouter (text)" | "OpenRouter (transcription)";
+
+export interface OpenRouterPrice {
+  prompt: string;
+  completion: string;
+}
 
 export interface ModelMetadata {
   id: string;
@@ -21,6 +29,7 @@ export interface ModelMetadata {
   documentationUrl?: string | undefined;
   createdDate?: string | undefined;
   expirationDate?: string | undefined;
+  pricing?: OpenRouterPrice | undefined;
 }
 
 export type ModelFetchResult =
@@ -36,7 +45,10 @@ export interface WatchResult {
   skippedIssues: string[];
   createdIssues: string[];
   defaultNotifications: string[];
+  skippedNoTimestamps: string[];
 }
+
+export type TimestampSupport = "supported" | "unsupported" | "unknown";
 
 export interface IssueContent {
   title: string;
@@ -125,6 +137,15 @@ export const KNOWN_OPENROUTER_STT_MODELS = new Set([
   "openai/whisper-1",
   "openai/gpt-4o-transcribe",
 ]);
+
+// Last reviewed raw OpenRouter catalog prices of vsub's default models.
+// Units differ per model (per hour, per second, per token).
+// After reviewing a price-change issue, update the entry to the new price.
+export const KNOWN_OPENROUTER_PRICES: Readonly<Record<string, OpenRouterPrice>> = {
+  "microsoft/mai-transcribe-2.5": { prompt: "0.1", completion: "0" }, // Promotional price reported to end 2026-12-31.
+  "elevenlabs/scribe-v2": { prompt: "0.0000611111111111", completion: "0" },
+  "google/gemini-3.8-flash": { prompt: "0.000000825", completion: "0.000004125" },
+};
 
 const profiles = {
   Gemini: {
@@ -290,6 +311,7 @@ interface OpenRouterModel {
   created?: number | undefined;
   expiration_date?: string | undefined;
   output_modalities: string[];
+  pricing?: OpenRouterPrice | undefined;
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -298,6 +320,20 @@ function optionalString(value: unknown): string | undefined {
 
 function optionalNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function parsePriceValue(value: unknown): string | undefined {
+  // A blank string would compare equal to "0" through Number(), so drop it.
+  if (typeof value === "string") return optionalString(value);
+  const number = optionalNumber(value);
+  return number === undefined ? undefined : String(number);
+}
+
+function parseOpenRouterPrice(value: unknown): OpenRouterPrice | undefined {
+  if (!isRecord(value)) return undefined;
+  const prompt = parsePriceValue(value["prompt"]);
+  const completion = parsePriceValue(value["completion"]);
+  return prompt === undefined || completion === undefined ? undefined : { prompt, completion };
 }
 
 // Only a missing id makes the whole catalog unusable (it could hide a listed default).
@@ -315,6 +351,7 @@ function parseOpenRouterModel(value: unknown): OpenRouterModel | undefined {
     context_length: optionalNumber(value["context_length"]),
     created: optionalNumber(value["created"]),
     expiration_date: optionalString(value["expiration_date"]),
+    pricing: parseOpenRouterPrice(value["pricing"]),
     output_modalities: Array.isArray(outputs)
       ? outputs.filter((item): item is string => typeof item === "string")
       : [],
@@ -350,6 +387,7 @@ async function fetchOpenRouterCandidateModels(
           model.context_length && model.context_length > 0 ? model.context_length : undefined,
         createdDate: created?.toISOString().slice(0, 10),
         expirationDate: model.expiration_date,
+        pricing: model.pricing,
         documentationUrl: getModelDocumentationUrl(provider, model.id),
       };
       allModels.push(metadata);
@@ -373,6 +411,34 @@ export function fetchOpenRouterTextCandidateModels(): Promise<ModelFetchResult> 
 
 export function fetchOpenRouterSttCandidateModels(): Promise<ModelFetchResult> {
   return fetchOpenRouterCandidateModels("OpenRouter (transcription)");
+}
+
+export async function checkOpenRouterTimestampSupport(modelId: string): Promise<TimestampSupport> {
+  try {
+    const encodedId = modelId.split("/").map(encodeURIComponent).join("/");
+    const response = await fetch(
+      `https://openrouter.ai/api/v1/audio/transcriptions/models/${encodedId}`,
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    if (!response.ok) return "unknown";
+    const json: unknown = await response.json();
+    const modalities = isRecord(json) ? json["output_modalities"] : undefined;
+    if (!Array.isArray(modalities)) return "unknown";
+
+    let support: TimestampSupport = "unknown";
+    for (const modality of modalities) {
+      const parameters = isRecord(modality) ? modality["supported_parameters"] : undefined;
+      const format = isRecord(parameters) ? parameters["response_format"] : undefined;
+      const values = isRecord(format) ? format["values"] : undefined;
+      if (Array.isArray(values)) {
+        if (values.includes("verbose_json")) return "supported";
+        support = "unsupported";
+      }
+    }
+    return support;
+  } catch {
+    return "unknown";
+  }
 }
 
 /** Check issues in all states; preserve the existing behavior on gh failure. */
@@ -478,6 +544,65 @@ _Automatically generated by \`.github/workflows/model-watch.yml\`._
   };
 }
 
+function samePriceValue(previous: string, current: string): boolean {
+  if (previous === current) return true;
+  const previousNumber = Number(previous);
+  return Number.isFinite(previousNumber) && previousNumber === Number(current);
+}
+
+export function buildOpenRouterPriceIssue(
+  model: ModelMetadata,
+  defaultConstant: string,
+): IssueContent | undefined {
+  const { id, provider, pricing } = model;
+  if (!pricing) {
+    console.log(`::warning::${provider}: ${id} is missing catalog pricing.`);
+    return undefined;
+  }
+  const previous = Object.hasOwn(KNOWN_OPENROUTER_PRICES, id)
+    ? KNOWN_OPENROUTER_PRICES[id]
+    : undefined;
+  if (!previous) {
+    console.log(
+      `::warning::${provider}: ${id} is missing reviewed price in KNOWN_OPENROUTER_PRICES.`,
+    );
+    return undefined;
+  }
+  if (
+    samePriceValue(previous.prompt, pricing.prompt) &&
+    samePriceValue(previous.completion, pricing.completion)
+  ) {
+    return undefined;
+  }
+
+  const { defaultFile, listUrl } = profiles[provider];
+  return {
+    title: `⚠️ [Model Watch] Default OpenRouter model price changed: ${id} (prompt ${pricing.prompt}, completion ${pricing.completion})`,
+    body: `## Default OpenRouter model price changed
+
+- Provider: ${provider}
+- Model ID: \`${id}\`
+- Default: \`${defaultConstant}\` in \`${defaultFile}\`
+
+| Field | Last reviewed | Now |
+| :--- | :--- | :--- |
+| prompt | ${previous.prompt} | ${pricing.prompt} |
+| completion | ${previous.completion} | ${pricing.completion} |
+
+These are raw catalog values. Units vary by model (for example, per hour, per second, or per token), so the values are shown without conversion.
+
+- [OpenRouter catalog](${listUrl})
+- [Model page](${getModelDocumentationUrl(provider, id)})
+
+### Next steps
+
+Verify the new price, decide whether to change the default, and update \`KNOWN_OPENROUTER_PRICES\` in \`scripts/watch-models.ts\` to the new price.
+
+_Automatically generated by \`.github/workflows/model-watch.yml\`._
+`,
+  };
+}
+
 export async function createIssue(
   { title, body }: IssueContent,
   runner: CommandRunner = execa as unknown as CommandRunner,
@@ -519,6 +644,7 @@ interface WatchOptions {
   fetchGroq?: ((key?: string) => Promise<ModelFetchResult>) | undefined;
   fetchOpenRouterText?: (() => Promise<ModelFetchResult>) | undefined;
   fetchOpenRouterStt?: (() => Promise<ModelFetchResult>) | undefined;
+  timestampChecker?: ((modelId: string) => Promise<TimestampSupport>) | undefined;
   issueChecker?: ((title: string) => Promise<boolean>) | undefined;
   issueCreator?: ((issue: IssueContent) => Promise<boolean>) | undefined;
   writeSummary?: boolean | undefined;
@@ -527,6 +653,7 @@ interface WatchOptions {
 export async function runModelWatcher(options: WatchOptions = {}): Promise<WatchResult[]> {
   const dryRun = options.dryRun ?? process.argv.includes("--dry-run");
   const checkIssue = options.issueChecker ?? doesIssueExist;
+  const checkTimestamps = options.timestampChecker ?? checkOpenRouterTimestampSupport;
   const create = options.issueCreator ?? createIssue;
   const sources: {
     provider: Provider;
@@ -569,6 +696,7 @@ export async function runModelWatcher(options: WatchOptions = {}): Promise<Watch
       skippedIssues: [],
       createdIssues: [],
       defaultNotifications: [],
+      skippedNoTimestamps: [],
     };
     results.push(result);
     if (fetched.status === "unavailable") {
@@ -591,11 +719,43 @@ export async function runModelWatcher(options: WatchOptions = {}): Promise<Watch
     const defaultIssue = buildDefaultIssue(source.provider, fetched.allModels);
     if (defaultIssue)
       notifications.push({ issue: defaultIssue, id: defaultIssue.title, isDefault: true });
+    if (
+      source.provider === "OpenRouter (text)" ||
+      source.provider === "OpenRouter (transcription)"
+    ) {
+      const { defaultId, defaultConstant } = profiles[source.provider];
+      const priceDefaults = [{ defaultId, defaultConstant }];
+      if (source.provider === "OpenRouter (transcription)") {
+        priceDefaults.push({
+          defaultId: DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
+          defaultConstant: "DEFAULT_OPENROUTER_DIARIZE_STT_MODEL",
+        });
+      }
+      for (const target of priceDefaults) {
+        const model = fetched.allModels.find(({ id }) => id === target.defaultId);
+        if (!model) continue;
+        const issue = buildOpenRouterPriceIssue(model, target.defaultConstant);
+        if (issue) notifications.push({ issue, id: issue.title, isDefault: true });
+      }
+    }
     for (const { issue, id, isDefault } of notifications) {
       if (await checkIssue(issue.title)) {
         console.log(`ℹ️ Issue already exists for ${id}. Skipping.`);
         if (!isDefault) result.skippedIssues.push(id);
       } else {
+        if (source.provider === "OpenRouter (transcription)" && !isDefault) {
+          const support = await checkTimestamps(id);
+          if (support === "unsupported") {
+            result.skippedNoTimestamps.push(id);
+            console.log(`ℹ️ Skipping ${id}: no verbose_json response format (no timestamps).`);
+            continue;
+          }
+          if (support === "unknown") {
+            console.log(
+              `::warning::Could not confirm timestamp support for ${id}; keeping the candidate.`,
+            );
+          }
+        }
         let success = true;
         if (dryRun) {
           console.log(`[DRY RUN] Would create issue for: ${id} (${issue.title})`);
@@ -615,13 +775,13 @@ export async function runModelWatcher(options: WatchOptions = {}): Promise<Watch
   if (summaryPath) {
     let md = "## 🤖 AI Model Watch Summary\n\n";
     md +=
-      "| Provider | Status | Candidate Models | New Detected | Issues Created | Issues Skipped (Deduplicated) | Default Notifications |\n";
-    md += "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n";
+      "| Provider | Status | Candidate Models | New Detected | Issues Created | Issues Skipped (Deduplicated) | Default Notifications | Skipped (No Timestamps) |\n";
+    md += "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n";
     for (const result of results) {
       if (result.status === "unavailable") {
-        md += `| **${result.provider}** | unavailable | skipped | skipped | skipped | skipped | skipped |\n`;
+        md += `| **${result.provider}** | unavailable | skipped | skipped | skipped | skipped | skipped | skipped |\n`;
       } else {
-        md += `| **${result.provider}** | ok | ${result.detectedModels.length} | ${result.newModels.length} | ${result.createdIssues.length} | ${result.skippedIssues.length} | ${result.defaultNotifications.length} |\n`;
+        md += `| **${result.provider}** | ok | ${result.detectedModels.length} | ${result.newModels.length} | ${result.createdIssues.length} | ${result.skippedIssues.length} | ${result.defaultNotifications.length} | ${result.skippedNoTimestamps.length} |\n`;
       }
     }
     fs.appendFileSync(summaryPath, md, "utf-8");
