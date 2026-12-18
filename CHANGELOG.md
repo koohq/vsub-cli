@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.13.1](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.13.0...vsub-cli-v1.13.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* ship standalone binaries with Node.js 26.15.1 ([083456f](https://github.com/koohq/vsub-cli/commit/083456fe81f9e4c7fb9b175dafb307dd63ca8932))
+
 ## [1.13.0](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.12.2...vsub-cli-v1.13.0) (2026-12-10)
 
 
