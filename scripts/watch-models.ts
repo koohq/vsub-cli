@@ -111,6 +111,7 @@ export const KNOWN_OPENROUTER_STT_MODELS = new Set([
   "mistralai/voxtral-mini-transcribe-3-0",
   "assemblyai/universal-3-6-pro",
   DEFAULT_OPENROUTER_STT_MODEL,
+  DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
   "elevenlabs/scribe-v2",
   "elevenlabs/scribe-v2-medical",
   "google/gemini-3.5-transcribe",
@@ -143,6 +144,7 @@ export const KNOWN_OPENROUTER_STT_MODELS = new Set([
 // After reviewing a price-change issue, update the entry to the new price.
 export const KNOWN_OPENROUTER_PRICES: Readonly<Record<string, OpenRouterPrice>> = {
   "microsoft/mai-transcribe-2.5": { prompt: "0.1", completion: "0" }, // Promotional price reported to end 2026-12-31.
+  "elevenlabs/scribe-v3": { prompt: "0.0000555555555556", completion: "0" },
   "elevenlabs/scribe-v2": { prompt: "0.0000611111111111", completion: "0" },
   "google/gemini-3.8-flash": { prompt: "0.000000825", completion: "0.000004125" },
 };

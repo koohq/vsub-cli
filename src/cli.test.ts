@@ -605,7 +605,7 @@ describe("CLI integration harness", () => {
           );
           expect(help).toContain(
             side === "stt"
-              ? "Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v2 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)"
+              ? "Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v3 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)"
               : "Model for the chosen text generation provider (default: gemini-3.8-flash on Gemini, google/gemini-3.8-flash on OpenRouter, the configured model on openai-compatible)",
           );
         }
@@ -647,7 +647,7 @@ describe("CLI integration harness", () => {
             : program.commands.find((cmd) => cmd.name() === name);
       const help = stripVTControlCharacters(command?.helpInformation() ?? "").replace(/\s+/g, " ");
       expect(help).toContain(
-        `Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v2 unless a model is set)${suffix}`,
+        `Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v3 unless a model is set)${suffix}`,
       );
     });
     it("places all compatible config flags after the OpenRouter model", () => {
@@ -669,7 +669,7 @@ describe("CLI integration harness", () => {
       ]);
       const help = stripVTControlCharacters(command?.helpInformation() ?? "").replace(/\s+/g, " ");
       expect(help).toContain(
-        "Default OpenRouter transcription model (when unset: microsoft/mai-transcribe-2.5, or elevenlabs/scribe-v2 with --diarize)",
+        "Default OpenRouter transcription model (when unset: microsoft/mai-transcribe-2.5, or elevenlabs/scribe-v3 with --diarize)",
       );
       expect(help).toContain("OpenAI-compatible endpoints");
       expect(help).toContain(
@@ -2872,7 +2872,7 @@ describe("CLI integration harness", () => {
 
       it.each([
         [undefined, "microsoft/mai-transcribe-2.5"],
-        [true, "elevenlabs/scribe-v2"],
+        [true, "elevenlabs/scribe-v3"],
       ] as const)("displays the OpenRouter default when diarize is %s", async (diarize, model) => {
         vi.mocked(getConfig).mockReturnValue({
           ...mockConfig,

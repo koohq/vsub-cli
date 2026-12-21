@@ -289,6 +289,7 @@ const sttSnapshot = [
   "mistralai/voxtral-small-transcribe-3-0",
   "mistralai/voxtral-mini-transcribe-3-0",
   "assemblyai/universal-3-6-pro",
+  "elevenlabs/scribe-v3",
   "elevenlabs/scribe-v2",
   "elevenlabs/scribe-v2-medical",
   "google/gemini-3.5-transcribe",
@@ -742,6 +743,14 @@ describe("four-provider watcher", () => {
     expect(watcher.KNOWN_OPENROUTER_STT_MODELS.has("elevenlabs/scribe-v2")).toBe(true);
   });
 
+  it("keeps both the OpenRouter diarize default and ElevenLabs Scribe v2 known", () => {
+    expect(DEFAULT_OPENROUTER_DIARIZE_STT_MODEL).not.toBe("elevenlabs/scribe-v2");
+    expect(watcher.KNOWN_OPENROUTER_STT_MODELS.has(DEFAULT_OPENROUTER_DIARIZE_STT_MODEL)).toBe(
+      true,
+    );
+    expect(watcher.KNOWN_OPENROUTER_STT_MODELS.has("elevenlabs/scribe-v2")).toBe(true);
+  });
+
   it("starts with zero new models and default notifications for the ticket snapshots", async () => {
     const ctx = setupWatcher();
     const snapshots = [
@@ -754,7 +763,7 @@ describe("four-provider watcher", () => {
       ctx.fetchers[i]?.mockResolvedValue(success(p.provider, snapshots[i] ?? []));
     });
     const results = await runModelWatcher(ctx.options);
-    expect(results.map((r) => r.detectedModels.length)).toEqual([18, 2, 16, 32]);
+    expect(results.map((r) => r.detectedModels.length)).toEqual([18, 2, 16, 33]);
     for (const result of results) {
       expect(result.newModels).toEqual([]);
       expect(result.defaultNotifications).toEqual([]);

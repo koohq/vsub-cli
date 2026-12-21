@@ -7,8 +7,8 @@ import type { Transcriber, TranscriberLimits } from "./transcriber.js";
 
 export const DEFAULT_OPENROUTER_STT_MODEL = "microsoft/mai-transcribe-2.5";
 // MAI-Transcribe 2.5 merged two speakers for about the first 100 seconds of each
-// five-minute chunk in our test. Scribe v2 kept them distinct.
-export const DEFAULT_OPENROUTER_DIARIZE_STT_MODEL = "elevenlabs/scribe-v2";
+// five-minute chunk in our test. Scribe v3 kept them distinct like Scribe v2 and costs less.
+export const DEFAULT_OPENROUTER_DIARIZE_STT_MODEL = "elevenlabs/scribe-v3";
 
 export const OPENROUTER_LIMITS: TranscriberLimits = {
   maxFileBytes: 24 * 1000 * 1000, // multipart upload limit is 25 MB

@@ -22,6 +22,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 it.each([
+  ["elevenlabs/scribe-v3", true],
   ["elevenlabs/scribe-v2", true],
   [" ElevenLabs/Scribe-v2 ", true],
   ["elevenlabs/scribe-v2-medical", true],
@@ -101,7 +102,7 @@ describe("openrouter.ts", () => {
 
     it("should have expected OPENROUTER_STT_PROFILE", () => {
       expect(DEFAULT_OPENROUTER_STT_MODEL).toBe("microsoft/mai-transcribe-2.5");
-      expect(DEFAULT_OPENROUTER_DIARIZE_STT_MODEL).toBe("elevenlabs/scribe-v2");
+      expect(DEFAULT_OPENROUTER_DIARIZE_STT_MODEL).toBe("elevenlabs/scribe-v3");
       expect(OPENROUTER_STT_PROFILE).toEqual({
         logLabel: "OpenRouter API",
         baseUrl: "https://openrouter.ai/api/v1",

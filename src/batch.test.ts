@@ -540,7 +540,7 @@ describe("batch.ts", () => {
         ])(
           "checks diarize before requesting keys ($cached -> $requested)",
           async ({ cached, requested }) => {
-            const cachedModel = cached ? "elevenlabs/scribe-v2" : "microsoft/mai-transcribe-2.5";
+            const cachedModel = cached ? "elevenlabs/scribe-v3" : "microsoft/mai-transcribe-2.5";
             cacheTranscription(
               dummyFile,
               { ...options, diarize: cached },
@@ -894,7 +894,7 @@ describe("batch.ts", () => {
       });
 
       it.each([
-        [true, "elevenlabs/scribe-v2"],
+        [true, "elevenlabs/scribe-v3"],
         [false, "microsoft/mai-transcribe-2.5"],
       ] as const)(
         "transcribes with the OpenRouter default when diarize is %s",

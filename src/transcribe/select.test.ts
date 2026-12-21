@@ -202,12 +202,18 @@ describe("resolveSttSettings", () => {
         provider: "openrouter" as const,
         overrides: { diarize: true },
         config: {},
-        expectedModel: "elevenlabs/scribe-v2",
+        expectedModel: "elevenlabs/scribe-v3",
       },
       {
         provider: "openrouter" as const,
         overrides: {},
         config: { diarize: true },
+        expectedModel: "elevenlabs/scribe-v3",
+      },
+      {
+        provider: "openrouter" as const,
+        overrides: { sttModel: "elevenlabs/scribe-v2", diarize: true },
+        config: {},
         expectedModel: "elevenlabs/scribe-v2",
       },
       {

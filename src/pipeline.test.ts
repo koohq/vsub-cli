@@ -272,6 +272,7 @@ describe("pipeline.ts", () => {
     });
   });
   it.each([
+    ["openrouter", "elevenlabs/scribe-v3", true, false],
     ["openrouter", " ElevenLabs/Scribe-v2 ", true, false],
     ["openrouter", "microsoft/mai-transcribe-2.5", true, false],
     ["openrouter", " Microsoft/MAI-Transcribe-2.5 ", true, false],
@@ -365,7 +366,7 @@ describe("pipeline.ts", () => {
     it.each([
       { sttModel: "elevenlabs/scribe-v2", model: "elevenlabs/scribe-v2" },
       { sttModel: "microsoft/mai-transcribe-2.5", model: "microsoft/mai-transcribe-2.5" },
-      { sttModel: undefined, model: "elevenlabs/scribe-v2" },
+      { sttModel: undefined, model: "elevenlabs/scribe-v3" },
     ])(
       "rebuilds labeled subtitles from cache, preserves them through refinement, and shares the cache with text tasks (model override: $sttModel)",
       async ({ sttModel, model }) => {
@@ -424,35 +425,49 @@ describe("pipeline.ts", () => {
     );
 
     it.each([
-      [true, "elevenlabs/scribe-v2"],
-      [false, "microsoft/mai-transcribe-2.5"],
-    ] as const)("checks the previous Scribe v2 cache with diarize=%s", async (diarize, model) => {
-      const { file, options, entries, wordChunks } = setupSpeakers();
-      saveTranscriptionCache(
-        file,
-        {
-          provider: "openrouter",
-          model: "elevenlabs/scribe-v2",
-          ...(diarize ? { diarize: true, wordChunks } : {}),
-          detectedLanguage: "en",
-          entries,
-          createdAt: Date.now(),
-        },
-        options.cacheDir,
-      );
+      { diarize: true, sttModel: undefined, model: "elevenlabs/scribe-v3", reused: false },
+      { diarize: false, sttModel: undefined, model: "microsoft/mai-transcribe-2.5", reused: false },
+      {
+        diarize: true,
+        sttModel: "elevenlabs/scribe-v2",
+        model: "elevenlabs/scribe-v2",
+        reused: true,
+      },
+    ])(
+      "reuses the previous Scribe v2 cache only when the model is set (diarize=$diarize, model override: $sttModel)",
+      async ({ diarize, sttModel, model, reused }) => {
+        const { file, options, entries, wordChunks } = setupSpeakers();
+        saveTranscriptionCache(
+          file,
+          {
+            provider: "openrouter",
+            model: "elevenlabs/scribe-v2",
+            ...(diarize ? { diarize: true, wordChunks } : {}),
+            detectedLanguage: "en",
+            entries,
+            createdAt: Date.now(),
+          },
+          options.cacheDir,
+        );
 
-      const result = await processMediaPipeline({ ...options, diarize });
+        const result = await processMediaPipeline({ ...options, diarize, sttModel });
 
-      expect(result.sttModel).toBe(model);
-      if (diarize) {
-        expect(transcribeAudioSegments).not.toHaveBeenCalled();
-      } else {
-        expect(transcribeAudioSegments).toHaveBeenCalledTimes(1);
-        const callOptions = vi.mocked(transcribeAudioSegments).mock.calls[0]?.[4];
-        expect(callOptions?.model).toBe(model);
-        expect(callOptions).not.toHaveProperty("diarize");
-      }
-    });
+        expect(result.sttModel).toBe(model);
+        if (reused) {
+          expect(transcribeAudioSegments).not.toHaveBeenCalled();
+        } else {
+          expect(transcribeAudioSegments).toHaveBeenCalledTimes(1);
+          const callOptions = vi.mocked(transcribeAudioSegments).mock.calls[0]?.[4];
+          expect(callOptions?.model).toBe(model);
+          if (diarize) {
+            expect(callOptions?.diarize).toBe(true);
+          } else {
+            expect(callOptions).not.toHaveProperty("diarize");
+          }
+          expect(loadMediaCache(file, options.cacheDir)?.transcription?.model).toBe(model);
+        }
+      },
+    );
 
     it.each([
       ["chapters", processChaptersPipeline],
@@ -470,7 +485,7 @@ describe("pipeline.ts", () => {
 
         const calls = vi.mocked(transcribeAudioSegments).mock.calls;
         expect(calls).toHaveLength(2);
-        expect(calls[0]?.[4]).toMatchObject({ model: "elevenlabs/scribe-v2", diarize: true });
+        expect(calls[0]?.[4]).toMatchObject({ model: "elevenlabs/scribe-v3", diarize: true });
         expect(calls[1]?.[4]?.model).toBe("microsoft/mai-transcribe-2.5");
         expect(calls[1]?.[4]).not.toHaveProperty("diarize");
         expect(diarizeWarnings()).toHaveLength(0);
