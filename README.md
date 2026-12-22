@@ -48,7 +48,7 @@ Each archive includes the standalone executable (`vsub` or `vsub.exe`) along wit
 
 > [!NOTE]
 > * For Intel Mac (x64) environments, please use **Method 2 (npm / pnpm)** due to an upstream Node.js SEA limitation.
-> * `ffmpeg` / `ffprobe` is required on your system for audio extraction, subtitle burn-in (`--burn`), and softsub embedding (`--embed`).
+> * `ffmpeg` / `ffprobe` is required on your system for audio extraction, subtitle burn-in (`--burn`), and softsub embedding (`--embed`). If it is missing, `vsub init` shows how to install it.
 
 ```bash
 # Extract archive (Linux / macOS)
@@ -83,7 +83,7 @@ pnpm add -g vsub-cli
    * With just a single **OpenRouter API key** (`VSUB_OPENROUTER_API_KEY` from [OpenRouter](https://openrouter.ai/keys)), everything works out of the box—from speech recognition to translation, chapters, and summaries.
    * If a **Gemini API key** (`VSUB_GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/)) is configured, translation, chapters, and summaries use Gemini directly.
    * For ultra-fast Whisper speech recognition, you can also use `VSUB_GROQ_API_KEY` from [Groq Console](https://console.groq.com/).
-3. **Node.js**: v26+ or v24+ *(Required only when installing via npm/pnpm or building from source)*
+3. **Node.js**: v24 or later, tested on v24 and v26 *(Required only when installing via npm/pnpm or building from source)*
 
 ---
 
@@ -170,7 +170,11 @@ vsub selects the transcription provider in the following order of precedence:
 Existing Groq users can update `vsub-cli` and continue using Groq seamlessly; your existing transcription cache remains valid. When Groq is selected automatically, a one-line recommendation for OpenRouter is shown. To silence this recommendation, explicitly set Groq as your provider with `VSUB_STT_PROVIDER=groq` or `vsub config set --stt-provider groq`.
 
 ### For Existing OpenRouter Users
-The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5` (previously `elevenlabs/scribe-v2`). With speaker labels on (`--diarize`) and no model set, vsub now uses `elevenlabs/scribe-v3` (previously `elevenlabs/scribe-v2`); in our test it labeled speakers as accurately as Scribe v2, and it costs less. Transcripts cached with a previous default are not reused, so files you process again are transcribed and translated again. If you ran `vsub init` before MAI-Transcribe 2.5 became the default, your config file keeps `elevenlabs/scribe-v2` as `openrouterSttModel`. To follow the new defaults, delete that line from the config file (`vsub config path` shows where it is). To use MAI-Transcribe 2.5 for every run, including `--diarize`, run `vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5`. To keep using Scribe v2 for speaker labels, add `--stt-model elevenlabs/scribe-v2` when you use `--diarize`. If you use a glossary with `microsoft/mai-transcribe-2.5`, glossary source terms are now sent as keyterms, so previous caches are not reused and the same files are transcribed and translated again (at no extra cost on `microsoft/mai-transcribe-2.5`). To keep the previous behavior, use `--no-keyterms` or `vsub config set --keyterms false`.
+* **New default models**: The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5` (previously `elevenlabs/scribe-v2`). With speaker labels on (`--diarize`) and no model set, vsub now uses `elevenlabs/scribe-v3` (previously `elevenlabs/scribe-v2`); in testing, it labeled speakers as accurately as Scribe v2, and it costs less.
+* **Existing caches**: Transcripts cached with a previous default are not reused, so files you process again are transcribed and translated again.
+* **Model saved in your config file**: If you ran `vsub init` before MAI-Transcribe 2.5 became the default, your config file keeps `elevenlabs/scribe-v2` as `openrouterSttModel`. To follow the new defaults, delete that line from the config file (`vsub config path` shows where it is).
+* **Choosing a fixed model**: To use MAI-Transcribe 2.5 for every run, including `--diarize`, run `vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5`. To keep using Scribe v2 for speaker labels, add `--stt-model elevenlabs/scribe-v2` when you use `--diarize`.
+* **If you use a glossary**: With `microsoft/mai-transcribe-2.5`, glossary source terms are now sent as keyterms (keyterms add no extra cost on this model). Previous caches are not reused, so the same files are transcribed and translated again. To keep the previous behavior, use `--no-keyterms` or `vsub config set --keyterms false`.
 
 ### Models & Recognition Hints
 * **Models**:
@@ -187,11 +191,9 @@ The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5`
   - Other OpenRouter models do not receive keyterms (with `--keyterms`, one warning is shown). Groq and openai-compatible continue using glossary terms as recognition hints. `--whisper-prompt` is never used for keyterms.
   - Each term may contain up to 50 characters and 5 words, and terms containing `< > { } [ ] \` are omitted. Duplicate terms are merged and only the first 100 valid terms are sent. When any terms are omitted, one warning is shown.
   - Transcription caches are separated by the sent terms and their order (changing glossary source terms triggers re-transcription).
-  - In our test on a Japanese sample rich in proper nouns, matched glossary terms improved from 24/45 to 42/45 on `microsoft/mai-transcribe-2.5`, and from 16/45 to 44/45 on `elevenlabs/scribe-v3`.
+  - In testing with a Japanese sample rich in proper nouns, sending keyterms improved matched glossary terms from 24/45 to 42/45 on `microsoft/mai-transcribe-2.5`, and from 16/45 to 44/45 on `elevenlabs/scribe-v3`.
 
----
-
-### OpenAI-compatible transcription (untested)
+### OpenAI-Compatible Transcription (Untested)
 
 **Untested and not guaranteed to work:** this provider is for OpenAI-compatible APIs, such as local servers or a direct OpenAI connection. The author has not verified these endpoints. It is never selected automatically from API keys; select it explicitly with `--stt-provider openai-compatible`, `VSUB_STT_PROVIDER=openai-compatible`, or `vsub config set --stt-provider openai-compatible`.
 
@@ -211,6 +213,8 @@ vsub config set --openai-compatible-stt-key test-key-1234
 The key is optional; without one, no `Authorization` header is sent. Keys are sent to the configured URL, so use `https://` outside local servers. Only the dedicated `VSUB_OPENAI_COMPATIBLE_STT_*` settings are read; `OPENAI_API_KEY` and `OPENAI_BASE_URL` are ignored. STT and LLM settings are independent. Override the model for one run with `--stt-model`.
 
 The API must return `verbose_json` with segment or word timestamps. Requests run one at a time with a 300-second timeout and a 24 MB file limit; audio is split into chunks of up to 300 seconds. Recognition hints are sent in `prompt`.
+
+---
 
 ## Choosing a Text Generation Provider
 
@@ -239,9 +243,7 @@ Existing Gemini users can update `vsub-cli` and continue using Gemini directly w
 * **Cache Invalidation**:
   - Changing the provider or model creates fresh translations, chapters, and summaries; intermediate caches are reused only when the provider, model, and prompt match.
 
----
-
-### OpenAI-compatible text generation (untested)
+### OpenAI-Compatible Text Generation (Untested)
 
 **Untested and not guaranteed to work:** this provider is for OpenAI-compatible APIs, such as local servers or a direct OpenAI connection. The author has not verified these endpoints. It is never selected automatically from API keys; select it explicitly with `--llm-provider openai-compatible`, `VSUB_LLM_PROVIDER=openai-compatible`, or `vsub config set --llm-provider openai-compatible`.
 
@@ -263,6 +265,8 @@ vsub config set --openai-compatible-llm-reasoning-effort low
 The key is optional; without one, no `Authorization` header is sent. Keys are sent to the configured URL, so use `https://` outside local servers. Only the dedicated `VSUB_OPENAI_COMPATIBLE_LLM_*` settings are read; `OPENAI_API_KEY` and `OPENAI_BASE_URL` are ignored. STT and LLM settings are independent. Override the model for one run with `--llm-model`.
 
 The model must support strict JSON schema output through `response_format`. By default, requests omit both `max_tokens` and reasoning effort. Reasoning models can be slower and more expensive with the server's default reasoning effort; set `VSUB_OPENAI_COMPATIBLE_LLM_REASONING_EFFORT` (or `config set --openai-compatible-llm-reasoning-effort`) to send `reasoning_effort` and reduce it. Values such as `low` are passed through as-is, so use a value supported by your server and model; some servers reject unsupported values or fields. This setting has no effect on other providers (`gemini` or `openrouter`). Requests still omit `max_tokens` and nested `reasoning`, default to concurrency 1, and time out after 300 seconds. Existing `--concurrency`, `VSUB_CONCURRENCY` and saved concurrency settings still override this default.
+
+---
 
 ## Usage
 
@@ -294,7 +298,7 @@ Options:
   -w, --overwrite               Overwrite existing output files without confirmation prompt (default: false)
   --backup                      Create backup (.bak) of existing output files before overwriting (default: false)
   -b, --bilingual               Generate bilingual subtitles combining original and translated text (default: false)
-  --bilingual-order <order>     Order of bilingual subtitles: original-first (default) or target-first (default: "original-first")
+  --bilingual-order <order>     Order of bilingual subtitles: original-first or target-first (default: "original-first")
   --ffmpeg-path <path>          Path to ffmpeg executable (searches VSUB_FFMPEG_PATH or PATH if omitted)
   --stt-provider <provider>     Transcription provider: openrouter, groq, or openai-compatible (default: VSUB_STT_PROVIDER, config, or chosen from your API keys)
   --stt-model <model>           Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v3 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)
@@ -397,7 +401,7 @@ vsub translate video.en.srt -t ja --glossary ./glossary.json --refine
 
 `vsub translate` also accepts `--context <text-or-path>` (background notes about the speakers and the setting; see [Background Notes about Speakers and the Setting](#background-notes-about-speakers-and-the-setting)).
 It also accepts `--auto-context` and `--no-auto-context` to enable or disable automatic scene notes.
-Use `--refine` to correct subtitle text before translation (see [Transcript refinement](#12-transcript-refinement---refine)).
+Use `--refine` to correct subtitle text before translation (see [Transcript Refinement](#12-transcript-refinement---refine)).
 
 ### 5. Video Subtitle Hardsub / Burn-in (`--burn` & `vsub burn`)
 Bake subtitles directly into an `.mp4` video with FFmpeg:
@@ -498,7 +502,11 @@ Use `--prompt` for translation instructions and `--context` for background about
 
 This is opt-in for the main command, `batch`, and `translate`: use `--auto-context`, `VSUB_AUTO_CONTEXT=true`, or `vsub config set --auto-context true`. `--no-auto-context` overrides the environment and config for one run. Priority is CLI → environment → config → off.
 
-The translation model writes short background notes about speakers, relationships, and politeness from the whole transcript (up to the first 60,000 characters, keeping whole lines). It writes three sets of notes at the same time, each also listing how politely each speaker talks to each other person, and uses the set that agrees with the majority for each pair, so a single set that gets the direction wrong is outvoted. This adds three small text generation requests per target language (usually a small fraction of the translation cost); the chosen notes are cached and passed to each translation chunk. When `--context` is given, your notes take priority and automatic notes are skipped. Notes can be wrong and can make the translation consistently use the wrong tone. Inspect them with `--verbose`; correct them and pass them through `--context` if needed. They are not used by `--refine`, `chapters`, or `summarize`.
+The translation model writes short background notes about speakers, relationships, and politeness from the whole transcript (up to the first 60,000 characters, keeping whole lines), and the notes are passed to each translation chunk.
+
+vsub requests three drafts of the notes in parallel, each recording how politely each speaker addresses the others. It compares the drafts by majority vote for each pair of speakers and uses the one that agrees with the majority most often, so a single draft that gets the direction wrong is ruled out. This adds three small text generation requests per target language (usually a small fraction of the translation cost); the chosen notes are cached.
+
+When `--context` is given, your notes take priority and automatic notes are skipped. Automatic notes can be wrong, which can make the tone of the whole translation consistently wrong. Inspect them with `--verbose`; correct them and pass them through `--context` if needed. They are not used by `--refine`, `chapters`, or `summarize`.
 
 ```bash
 vsub talk.mp4 -t ja --auto-context --verbose
@@ -506,7 +514,7 @@ vsub talk.mp4 -t ja --auto-context --verbose
 
 #### Speaker Labels (`--diarize`)
 
-Speaker detection is opt-in: use `--diarize` (main command and `vsub batch`), `VSUB_DIARIZE=true`, or `vsub config set --diarize true`; `--no-diarize` turns it off for one run. Priority is `--diarize` / `--no-diarize` → environment → config → off. Only OpenRouter's `elevenlabs/scribe` models and `microsoft/mai-transcribe-2.5` receive the request; other OpenRouter models show a warning when transcribing, while Groq and `openai-compatible` continue without speaker labels. Without a model set by `--stt-model`, `VSUB_OPENROUTER_STT_MODEL`, or config, OpenRouter transcribes with `elevenlabs/scribe-v3` when speaker labels are on: in our test, `microsoft/mai-transcribe-2.5` gave two speakers the same label for about the first 100 seconds of each 5-minute chunk.
+Speaker detection is opt-in: use `--diarize` (main command and `vsub batch`), `VSUB_DIARIZE=true`, or `vsub config set --diarize true`; `--no-diarize` turns it off for one run. Priority is `--diarize` / `--no-diarize` → environment → config → off. Only OpenRouter's `elevenlabs/scribe` models and `microsoft/mai-transcribe-2.5` receive the request; other OpenRouter models show a warning when transcribing, while Groq and `openai-compatible` continue without speaker labels. Without a model set by `--stt-model`, `VSUB_OPENROUTER_STT_MODEL`, or config, OpenRouter transcribes with `elevenlabs/scribe-v3` when speaker labels are on: in testing, `microsoft/mai-transcribe-2.5` gave two speakers the same label for about the first 100 seconds of each 5-minute chunk.
 
 Subtitles also split where the speaker changes, and the labels are passed to translation to show who is speaking. Labels alone do not say how the speakers relate to each other, so for politeness and forms of address, background notes (`--context` or `--auto-context`) matter more. Labels are never written to SRT, VTT, TXT, or JSON subtitle files. `--refine` preserves labels for translation without including them in its prompt. Automatic detection can be wrong.
 
@@ -527,13 +535,13 @@ vsub chapters video.mp4 -t ja --glossary ./glossary.json
 vsub chapters video.mp4 -t ja --glossary ./glossary.json --refine
 vsub chapters subtitle.srt -f json  # Output as structured JSON array
 
-# Generate structured executive summary (Markdown by default, saved to [name].summary.md)
+# Generate structured summary (Markdown by default, saved to [name].summary.md)
 vsub summarize video.mp4 -t ja
 vsub summarize interview.srt -f txt # Output plain text summary
 ```
 
 `--glossary` (or, when omitted, `VSUB_GLOSSARY` or the glossary saved with `vsub config set --glossary`) also controls names and terms in chapter titles and summaries, using the output language's glossary entries. On Groq it supplies recognition hints and on OpenRouter it supplies keyterms, so use the same `--glossary` (and `--keyterms` / `--no-keyterms`) as the main command to reuse its transcription cache.
-Use `--refine` with chapters or summaries to correct the transcript first (see [Transcript refinement](#12-transcript-refinement---refine)).
+Use `--refine` with chapters or summaries to correct the transcript first (see [Transcript Refinement](#12-transcript-refinement---refine)).
 
 Use `vsub embed --chapters` to make chapters available in video players.
 
@@ -561,7 +569,7 @@ vsub update --check
 vsub update
 ```
 
-### 12. Transcript refinement (`--refine`)
+### 12. Transcript Refinement (`--refine`)
 Run an LLM proofreading pass on the assembled transcript before `--save-original` and translation (`vsub` main command and `vsub batch`; off by default):
 ```bash
 # Refine recognized terms with a glossary before translating to Japanese
