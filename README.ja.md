@@ -288,72 +288,79 @@ pnpm dev path/to/video.mp4
 ```text
 Usage: vsub [options] [command] [media-file]
 
+動画・音声ファイルから音声を取り出し、OpenRouter (MAI-Transcribe 2.5、既定) または
+Groq の Whisper で文字起こしをして、Gemini (直接、または OpenRouter 経由) で
+多言語の字幕 (.srt、.vtt、.txt、.json) を作る CLI ツール。
+
 Arguments:
-  media-file                    処理する動画または音声のファイル (.mp4, .mp3, .wav, .m4a, .mov など)
+  media-file                                        処理する動画または音声のファイル (.mp4, .mp3, .wav, .m4a, .mov など)
 
 Options:
-  -l, --lang <lang>             画面の表示言語: en (既定), ja
-  -t, --target-lang <langs>     翻訳先の言語コード。カンマ区切りで複数指定できる (例: ja,en,es) (既定: 設定の値、なければ ja)
-  -f, --format <formats>        出力形式: srt, vtt, txt, json をカンマ区切りで指定 (既定: "srt")
-  -o, --output <path>           字幕ファイルの出力先またはベース名 ('-' で標準出力)。--embed / --burn で動画のパス (例: out.mkv) を指定したときは、字幕を out.<言語>.<形式> に保存する
-  --stdout                      ファイルに保存せず、字幕を標準出力に出す (既定: false)
-  -w, --overwrite               確認せずに既存のファイルを上書きする (既定: false)
-  --backup                      上書きする前に、既存のファイルを .bak として残す (既定: false)
-  -b, --bilingual               原文と訳文を組にした二言語字幕を作る (既定: false)
-  --bilingual-order <order>     二言語字幕の並び順: original-first または target-first (既定: "original-first")
-  --ffmpeg-path <path>          ffmpeg の実行ファイルのパス (省略時は VSUB_FFMPEG_PATH、次に PATH から探す)
-  --stt-provider <provider>     文字起こしプロバイダー: openrouter、groq、openai-compatible (既定: VSUB_STT_PROVIDER、設定の値、または API キーから自動選択)
-  --stt-model <model>           選んだプロバイダーの文字起こしモデル (既定: OpenRouter は microsoft/mai-transcribe-2.5〈--diarize のときは elevenlabs/scribe-v3〉、Groq は whisper-large-v3-turbo、openai-compatible は設定したモデル)
-  --groq-model <model>          文字起こしに使う Groq の Whisper モデル (プロバイダーが groq のときだけ使う)
-  --whisper-prompt <text>       Groq の Whisper に渡す認識のヒント (Groq と openai-compatible のみ。OpenRouter には送らない)
-  --prompt <instruction>        翻訳への追加の指示
-  --context <text-or-path>      話者・関係・場面の背景メモを文字列またはテキストファイルのパスで指定 (翻訳と --refine に、指示ではなく背景として渡す)
-  --auto-context                テキスト生成モデルが字幕全体から話者・関係・丁寧さの短い場面メモを翻訳先ごとに 1 回作り、翻訳に渡す (既定: VSUB_AUTO_CONTEXT、設定ファイル、または無効。--context があれば作らない)
-  --no-auto-context             VSUB_AUTO_CONTEXT や設定ファイルで有効になっていても、場面メモを作らない
-  --glossary <path-or-terms>    用語集の JSON ファイルのパス、または直接指定の用語 (Key=Val,Key=Val)
-  --concurrency <number>        翻訳のリクエストを同時にいくつ送るか (既定: 3)
-  --gemini-model <model>        翻訳に使う Gemini のモデル (プロバイダーが Gemini のときだけ)
-  --llm-provider <provider>     翻訳・チャプター・要約に使うテキスト生成プロバイダー: gemini、openrouter、openai-compatible (既定: VSUB_LLM_PROVIDER、設定の値、または API キーから自動選択)
-  --llm-model <model>           選んだプロバイダーのテキスト生成モデル (既定: Gemini は gemini-3.8-flash、OpenRouter は google/gemini-3.8-flash、openai-compatible は設定したモデル)
-  --llm-reasoning-effort <level> OpenRouter と Gemini 3 以上の推論レベル: minimal, low, medium, high (既定: VSUB_LLM_REASONING_EFFORT、設定ファイル、low の順)
-  --no-cache                    途中結果のキャッシュを読まず、保存もしない (既定: false)
-  --fresh                       既存のキャッシュを使わずに作り直し、キャッシュを上書きする (既定: false)
-  --cache-dir <path>            キャッシュを置くディレクトリ
-  --context-window <lines>      翻訳のチャンクをまたいで参照する直前の行数 (0 で無効) (既定: 5)
-  --max-length <chars>          字幕 1 件の最大文字数。超えると自動で分割する (既定: CJK は 32、欧文は 75)
-  --max-duration <seconds>      字幕 1 件の最大表示秒数 (既定: 7)
-  --no-reflow                   長い字幕の自動分割をしない (既定: false)
-  --burn                        作った字幕を動画に焼き込んで出力する (ハードサブ) (既定: false)
-  --burn-position <pos>         --burn の字幕の位置: bottom (既定)、top、center
-  --burn-font-size <size>       --burn の文字の大きさ: small、medium、large、または数値 (既定: auto)
-  --embed                       作った字幕を、字幕トラックとして動画に埋め込む (ソフトサブ) (既定: false)
-  --keep-audio                  途中で取り出した音声ファイルを消さずに残す (既定: false)
-  --no-translate                翻訳せず、文字起こしした字幕をそのまま出力する (既定: false)
-  --save-original               翻訳した字幕と一緒に、文字起こしした原文の字幕も保存する (既定: false)
-  --refine                      翻訳の前に、テキスト生成モデルで文字起こしの認識の誤りを直す (既定: VSUB_REFINE、設定ファイル、または無効。--glossary、--prompt、--context を使う。時刻と行数は変えない)
-  --no-refine                   VSUB_REFINE や設定ファイルで有効になっていても、文字起こしを修正しない
-  --keyterms                    用語集の元の語を OpenRouter の elevenlabs/scribe のモデルにも keyterms として送る (料金が約 25% 上がる)。既定では microsoft/mai-transcribe-2.5 にだけ追加料金なしで送る (既定: VSUB_KEYTERMS、設定ファイル、または mai-transcribe-2.5 のみ。100 語まで)
-  --no-keyterms                 VSUB_KEYTERMS や設定ファイルで有効になっていても、microsoft/mai-transcribe-2.5 を含めどのモデルにも keyterms を送らない
-  --diarize                     OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 で話者の判別を有効にし（モデルを指定していなければ elevenlabs/scribe-v3）、結果を翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
-  --no-diarize                  VSUB_DIARIZE や設定ファイルで有効になっていても、話者の判別をしない
-  --force-translate             検出した言語が翻訳先と同じでも翻訳する (既定: false)
-  --no-update-check             新しいバージョンの確認をしない (既定: false)
-  --verbose                     詳しいログ (API リクエストなど) を出す (既定: false)
-  -h, --help                    ヘルプを表示する
+  -V, --version                                     バージョンを表示する
+  -l, --lang <lang>                                 画面の表示言語 (en, ja)
+  --no-update-check                                 新しいバージョンの確認をしない
+  -t, --target-lang <langs>                         翻訳先の言語コード。カンマ区切りで複数指定できる (例: ja, en, es, zh-TW) (既定: 設定ファイルの値、なければ ja)
+  -f, --format <formats>                            出力形式: srt, vtt, txt, json をカンマ区切りで指定 (既定: "srt")
+  -o, --output <path>                               字幕ファイルの出力先またはベース名。--embed / --burn で動画のパス (例: out.mkv) を指定したときは、字幕を out.<言語>.<形式> に保存する
+  --diarize                                         OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 で話者の判別を有効にし (モデルを指定していなければ elevenlabs/scribe-v3)、結果を翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
+  --no-diarize                                      VSUB_DIARIZE や設定ファイルで有効になっていても、話者の判別をしない
+  -w, --overwrite                                   確認せずに既存のファイルを上書きする (既定: false)
+  --backup                                          上書きする前に、既存のファイルを .bak として残す (既定: false)
+  -b, --bilingual                                   原文と訳文を組にした二言語字幕を作る (既定: false)
+  --bilingual-order <order>                         二言語字幕の並び順: original-first または target-first (既定: "original-first")
+  --ffmpeg-path <path>                              ffmpeg の実行ファイルのパス (省略時は VSUB_FFMPEG_PATH、次に PATH から探す)
+  --stt-provider <provider>                         文字起こしプロバイダー: openrouter、groq、openai-compatible (既定: VSUB_STT_PROVIDER、設定ファイル、または API キーから自動選択)
+  --stt-model <model>                               選んだプロバイダーの文字起こしモデル (既定: OpenRouter は microsoft/mai-transcribe-2.5〈--diarize のときは elevenlabs/scribe-v3〉、Groq は whisper-large-v3-turbo、openai-compatible は設定したモデル)
+  --groq-model <model>                              文字起こしに使う Groq の Whisper モデル (プロバイダーが groq のときだけ使う)
+  --whisper-prompt <text>                           Groq の Whisper に渡す認識のヒント (Groq と openai-compatible のみ。OpenRouter には送らない)
+  --prompt <instruction>                            翻訳への追加の指示
+  --context <text-or-path>                          話者・関係・場面の背景メモを文字列またはテキストファイルのパスで指定 (翻訳と --refine に、指示ではなく背景として渡す)
+  --auto-context                                    テキスト生成モデルが字幕全体から話者・関係・丁寧さの短い場面メモを翻訳先ごとに 1 回作り、翻訳に渡す (既定: VSUB_AUTO_CONTEXT、設定ファイル、または無効。--context があれば作らない)
+  --no-auto-context                                 VSUB_AUTO_CONTEXT や設定ファイルで有効になっていても、場面メモを作らない
+  --glossary <path-or-terms>                        用語集の JSON ファイルのパス、または直接指定の用語 (key=val,key=val)
+  --concurrency <number>                            翻訳のリクエストを同時にいくつ送るか
+  --gemini-model <model>                            翻訳に使う Gemini のモデル (プロバイダーが Gemini のときだけ)
+  --llm-provider <provider>                         翻訳・チャプター・要約に使うテキスト生成プロバイダー: gemini、openrouter、openai-compatible (既定: VSUB_LLM_PROVIDER、設定ファイル、または API キーから自動選択)
+  --llm-model <model>                               選んだプロバイダーのテキスト生成モデル (既定: Gemini は gemini-3.8-flash、OpenRouter は google/gemini-3.8-flash、openai-compatible は設定したモデル)
+  --llm-reasoning-effort <level>                    OpenRouter と Gemini (Gemini 3 以降) でのテキスト生成の推論レベル: minimal、low、medium、high (既定: VSUB_LLM_REASONING_EFFORT、設定ファイル、または low。openai-compatible では使わない)
+  --no-cache                                        文字起こしと翻訳の途中結果のキャッシュを読まず、保存もしない
+  --fresh                                           既存のキャッシュを使わずに文字起こしと翻訳をやり直し、キャッシュを上書きする (既定: false)
+  --cache-dir <path>                                キャッシュを置くディレクトリ
+  --context-window <lines>                          翻訳のチャンクをまたいで参照する直前の行数 (0 で無効) (既定: "5")
+  --burn                                            作った字幕を動画に焼き込んで出力する (ハードサブ) (既定: false)
+  --burn-position <position>                        --burn の字幕の位置: bottom (既定)、top、center
+  --burn-font-size <size>                           --burn の文字の大きさ: small、medium、large、または数値
+  --embed                                           作った字幕を、字幕トラックとして動画に埋め込む (ソフトサブ) (既定: false)
+  --keep-audio                                      途中で取り出した音声ファイルを消さずに残す (既定: false)
+  --no-translate                                    翻訳せず、文字起こしした字幕をそのまま出力する
+  --save-original                                   翻訳した字幕と一緒に、文字起こしした原文の字幕も保存する (既定: false)
+  --refine                                          翻訳の前に、テキスト生成モデルで文字起こしの認識の誤りを直す (既定: VSUB_REFINE、設定ファイル、または無効。--glossary、--prompt、--context を使う。時刻と行数は変えない)
+  --no-refine                                       VSUB_REFINE や設定ファイルで有効になっていても、文字起こしを修正しない
+  --keyterms                                        用語集の元の語を OpenRouter の elevenlabs/scribe のモデルにも keyterms として送る (料金が約 25% 上がる)。既定では microsoft/mai-transcribe-2.5 にだけ追加料金なしで送る (既定: VSUB_KEYTERMS、設定ファイル、または mai-transcribe-2.5 のみ。100 語まで)
+  --no-keyterms                                     VSUB_KEYTERMS や設定ファイルで有効になっていても、microsoft/mai-transcribe-2.5 を含めどのモデルにも keyterms を送らない
+  --force-translate                                 検出した言語が翻訳先と同じでも翻訳する (既定: false)
+  --max-length <chars>                              字幕 1 件の最大文字数。超えると自動で分割する
+  --max-duration <seconds>                          字幕 1 件の最大表示秒数 (既定: 7)
+  --no-reflow                                       長い字幕の自動分割をしない
+  --stdout                                          ファイルに保存せず、字幕を標準出力に出す (既定: false)
+  --verbose                                         詳しいログを出す (既定: false)
+  -h, --help                                        ヘルプを表示する
 
 Commands:
-  batch <targets...>            複数のメディアファイルをまとめて処理する (フォルダ、複数のファイル、glob パターン)
-  translate <subtitle-file>     既存の字幕ファイル (.srt) を Gemini または OpenRouter で直接翻訳する
-  burn <video-file> <sub-file>  既存の字幕ファイル (.srt) を FFmpeg で動画に焼き込む (ハードサブ)
-  embed <video> [sub-files...]  字幕ファイル (.srt) を字幕トラックとして、またはチャプターを、FFmpeg のストリームコピーで動画に埋め込む
-  chapters <file>               メディアまたは字幕ファイルから、Gemini または OpenRouter で動画のチャプター (目次) を作る
-  summarize <file>              メディアまたは字幕ファイルから、Gemini または OpenRouter で構造化した要約と主な話題を作る
-  init                          文字起こしとテキスト生成のプロバイダーを選び、API キー・FFmpeg・各種設定を確かめる対話式のウィザード
-  update [options]              単体の実行ファイルを最新のリリースに更新する (別名: upgrade)
-  cache (path|stats|clean)      文字起こしと翻訳の途中結果のキャッシュを管理する
-  config (path|show|set|init)   全体の設定を管理する
-  licenses [options]            サードパーティのオープンソースのライセンスと表記を表示する
+  update|upgrade [options]                          単体の実行ファイルを最新のリリースに更新する
+  licenses [options]                                サードパーティのオープンソースのライセンスと表記を表示する
+  config                                            全体の設定を管理する
+  init [options]                                    文字起こしとテキスト生成のプロバイダーを選び、API キー・FFmpeg・各種設定を確かめる対話式のウィザード
+  cache                                             文字起こしと翻訳の途中結果のキャッシュを管理する
+  chapters [options] <file>                         メディアまたは字幕ファイルから、Gemini または OpenRouter で動画のチャプター (目次) を作る
+  summarize [options] <file>                        メディアまたは字幕ファイルから、Gemini または OpenRouter で構造化した要約と主な話題を作る
+  translate [options] <subtitle-file>               既存の字幕ファイル (.srt) を Gemini または OpenRouter で翻訳先の言語に直接翻訳する
+  burn [options] <video-file> <subtitle-file>       既存の字幕ファイル (.srt) を FFmpeg で動画に焼き込む (ハードサブ)
+  embed [options] <video-file> [subtitle-files...]  字幕ファイル (.srt) を字幕トラックとして、またはチャプターを、FFmpeg のストリームコピーで動画に埋め込む
+  batch [options] <targets...>                      複数のメディアファイルをまとめて処理する (フォルダ、複数のファイル、glob パターン)
 ```
+
+各コマンドのオプションとサブコマンドは、`vsub <コマンド> --help` で確かめられます（例: `vsub cache --help`）。
 
 ---
 
@@ -443,6 +450,7 @@ vsub embed video.mp4 video.ja.srt --chapters video.chapters.txt
 長い発話をどう分けるか、翻訳のチャンク間でどれだけ文脈を引き継ぐかを調整できます。
 ```bash
 # 字幕 1 件あたりの最大文字数と最大表示秒数を変える
+# (既定: 日本語・中国語・韓国語の字幕は 32 文字、そのほかは 75 文字。表示は 7 秒)
 vsub video.mp4 -t ja --max-length 28 --max-duration 5
 
 # 自動分割をせず、文字起こしで得た区切りのまま残す

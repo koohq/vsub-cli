@@ -286,72 +286,80 @@ pnpm dev path/to/video.mp4
 ```text
 Usage: vsub [options] [command] [media-file]
 
+CLI tool to extract audio from video/audio files, transcribe speech via
+OpenRouter (MAI-Transcribe 2.5, default) or Groq Whisper, and generate
+multilingual subtitles (.srt, .vtt, .txt, .json) via Gemini directly or through
+OpenRouter.
+
 Arguments:
-  media-file                    Target video or audio file path (.mp4, .mp3, .wav, .m4a, .mov, etc.)
+  media-file                                        Target video or audio file path (.mp4, .mp3, .wav, .m4a, .mov, etc.)
 
 Options:
-  -l, --lang <lang>             UI display language: en (default), ja
-  -t, --target-lang <langs>     Target language code(s), comma-separated (e.g., ja,en,es) (default: config or ja)
-  -f, --format <formats>        Output formats: comma-separated list of srt, vtt, txt, json (default: "srt")
-  -o, --output <path>           Output path or base name for the generated subtitle file(s) (or '-' for stdout); with --embed or --burn and a video path (e.g. out.mkv), subtitles are saved as out.<lang>.<format>
-  --stdout                      Output subtitles directly to stdout instead of saving to file (default: false)
-  -w, --overwrite               Overwrite existing output files without confirmation prompt (default: false)
-  --backup                      Create backup (.bak) of existing output files before overwriting (default: false)
-  -b, --bilingual               Generate bilingual subtitles combining original and translated text (default: false)
-  --bilingual-order <order>     Order of bilingual subtitles: original-first or target-first (default: "original-first")
-  --ffmpeg-path <path>          Path to ffmpeg executable (searches VSUB_FFMPEG_PATH or PATH if omitted)
-  --stt-provider <provider>     Transcription provider: openrouter, groq, or openai-compatible (default: VSUB_STT_PROVIDER, config, or chosen from your API keys)
-  --stt-model <model>           Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v3 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)
-  --groq-model <model>          Groq Whisper model to use for transcription (used only when the provider is groq)
-  --whisper-prompt <text>       Prompt hint for Groq Whisper speech recognition (Groq and openai-compatible; not sent to OpenRouter)
-  --prompt <instruction>        Additional instruction prompt for translation
-  --context <text-or-path>      Background notes about the speakers, their relationships, and the setting, as text or a text file path (passed to translation and --refine as context, not as instructions)
-  --auto-context                Have the text generation model write short scene notes (speakers, relationships, politeness) from the whole transcript and pass them to translation, once per target language (default: VSUB_AUTO_CONTEXT, config, or off; ignored when --context is given)
-  --no-auto-context             Do not write scene notes, even if VSUB_AUTO_CONTEXT or the config turns them on
-  --glossary <path-or-terms>    Glossary file path (JSON) or inline terms (Key=Val,Key=Val)
-  --concurrency <number>        Number of concurrent translation requests (default: 3)
-  --gemini-model <model>        Gemini model to use for translation (Gemini provider only)
-  --llm-provider <provider>     Text generation provider for translation, chapters and summaries: gemini, openrouter, or openai-compatible (default: VSUB_LLM_PROVIDER, config, or chosen from your API keys)
-  --llm-model <model>           Model for the chosen text generation provider (default: gemini-3.8-flash on Gemini, google/gemini-3.8-flash on OpenRouter, the configured model on openai-compatible)
-  --llm-reasoning-effort <level> Reasoning effort for OpenRouter and Gemini 3+: minimal, low, medium, high (default: VSUB_LLM_REASONING_EFFORT, config, or low)
-  --no-cache                    Do not use or save intermediate cache (default: false)
-  --fresh                       Ignore existing cache and generate fresh output, overwriting cache (default: false)
-  --cache-dir <path>            Custom cache directory path
-  --context-window <lines>      Number of preceding context lines to carry across translation chunks (0 to disable) (default: 5)
-  --max-length <chars>          Max characters per subtitle entry before automatic splitting (default: CJK 32, Latin 75)
-  --max-duration <seconds>      Max display duration in seconds per subtitle entry (default: 7)
-  --no-reflow                   Disable automatic splitting and reflowing of long subtitle segments (default: false)
-  --burn                        Burn generated subtitles directly into output video (hardsub) (default: false)
-  --burn-position <pos>         Subtitle position for --burn: bottom (default), top, center
-  --burn-font-size <size>       Subtitle font size for --burn: small, medium, large, or number (default: auto)
-  --embed                       Embed generated subtitles directly as soft subtitle tracks into output video (default: false)
-  --keep-audio                  Keep intermediate extracted audio files without deleting (default: false)
-  --no-translate                Skip translation and output raw transcribed subtitles (default: false)
-  --save-original               Save original transcription subtitle file alongside the result (default: false)
-  --refine                      Correct speech recognition errors in the transcript with the text generation model before translation (default: VSUB_REFINE, config, or off; uses --glossary, --prompt, and --context; timing and line count are kept)
-  --no-refine                   Do not refine the transcript, even if VSUB_REFINE or the config turns it on
-  --keyterms                    Also send glossary source terms as keyterms to OpenRouter's elevenlabs/scribe models (costs about 25% more); by default only microsoft/mai-transcribe-2.5 receives them, at no extra cost (default: VSUB_KEYTERMS, config, or mai-transcribe-2.5 only; up to 100 terms)
-  --no-keyterms                 Do not send glossary keyterms to any model, including microsoft/mai-transcribe-2.5, even if VSUB_KEYTERMS or the config turns them on
-  --diarize                     Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v3 unless a model is set) and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
-  --no-diarize                  Do not ask for speaker labels, even if VSUB_DIARIZE or the config turns them on
-  --force-translate             Force translation even if detected language matches target language (default: false)
-  --no-update-check             Disable checking for new version updates (default: false)
-  --verbose                     Output detailed log messages (API requests, etc.) (default: false)
-  -h, --help                    Display help for command
+  -V, --version                                     output the version number
+  -l, --lang <lang>                                 UI display language (en, ja)
+  --no-update-check                                 Disable checking for new version updates
+  -t, --target-lang <langs>                         Target language code(s), comma-separated (e.g., ja, en, es, zh-TW) (default: config or ja)
+  -f, --format <formats>                            Output formats: comma-separated list of srt, vtt, txt, json (default: "srt")
+  -o, --output <path>                               Output path or base name for the generated subtitle file(s); with --embed or --burn and a video path (e.g. out.mkv), subtitles are saved as out.<lang>.<format>
+  --diarize                                         Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v3 unless a model is set) and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
+  --no-diarize                                      Do not ask for speaker labels, even if VSUB_DIARIZE or the config turns them on
+  -w, --overwrite                                   Overwrite existing output files without confirmation prompt (default: false)
+  --backup                                          Create backup (.bak) of existing output files before overwriting (default: false)
+  -b, --bilingual                                   Generate bilingual subtitles combining original and translated text (default: false)
+  --bilingual-order <order>                         Order of bilingual subtitles: original-first or target-first (default: "original-first")
+  --ffmpeg-path <path>                              Path to ffmpeg executable (searches VSUB_FFMPEG_PATH or PATH if omitted)
+  --stt-provider <provider>                         Transcription provider: openrouter, groq, or openai-compatible (default: VSUB_STT_PROVIDER, config, or chosen from your API keys)
+  --stt-model <model>                               Transcription model for the chosen provider (default: microsoft/mai-transcribe-2.5 on OpenRouter (elevenlabs/scribe-v3 with --diarize), whisper-large-v3-turbo on Groq, the configured model on openai-compatible)
+  --groq-model <model>                              Groq Whisper model to use for transcription (used only when the provider is groq)
+  --whisper-prompt <text>                           Prompt hint for Groq Whisper speech recognition (Groq and openai-compatible; not sent to OpenRouter)
+  --prompt <instruction>                            Additional instruction prompt for translation
+  --context <text-or-path>                          Background notes about the speakers, their relationships, and the setting, as text or a text file path (passed to translation and --refine as context, not as instructions)
+  --auto-context                                    Have the text generation model write short scene notes (speakers, relationships, politeness) from the whole transcript and pass them to translation, once per target language (default: VSUB_AUTO_CONTEXT, config, or off; ignored when --context is given)
+  --no-auto-context                                 Do not write scene notes, even if VSUB_AUTO_CONTEXT or the config turns them on
+  --glossary <path-or-terms>                        Glossary file path (JSON) or inline terms (key=val,key=val)
+  --concurrency <number>                            Number of concurrent translation requests
+  --gemini-model <model>                            Gemini model to use for translation (Gemini provider only)
+  --llm-provider <provider>                         Text generation provider for translation, chapters and summaries: gemini, openrouter, or openai-compatible (default: VSUB_LLM_PROVIDER, config, or chosen from your API keys)
+  --llm-model <model>                               Model for the chosen text generation provider (default: gemini-3.8-flash on Gemini, google/gemini-3.8-flash on OpenRouter, the configured model on openai-compatible)
+  --llm-reasoning-effort <level>                    Reasoning effort for text generation with OpenRouter and Gemini (Gemini 3 or newer): minimal, low, medium, or high (default: VSUB_LLM_REASONING_EFFORT, config, or low; not used by openai-compatible)
+  --no-cache                                        Do not use or save intermediate transcription/translation cache
+  --fresh                                           Ignore existing cache and generate fresh transcription/translations, overwriting cache (default: false)
+  --cache-dir <path>                                Custom cache directory
+  --context-window <lines>                          Number of preceding context lines to carry across translation chunks (0 to disable) (default: "5")
+  --burn                                            Burn generated subtitles directly into output video (hardsub) (default: false)
+  --burn-position <position>                        Subtitle position for --burn: bottom (default), top, center
+  --burn-font-size <size>                           Subtitle font size for --burn: small, medium, large, or number
+  --embed                                           Embed generated subtitles directly as soft subtitle tracks into output video (default: false)
+  --keep-audio                                      Keep intermediate extracted audio files without deleting (default: false)
+  --no-translate                                    Skip translation and output raw transcribed subtitles
+  --save-original                                   Save original transcription subtitle file alongside the result (default: false)
+  --refine                                          Correct speech recognition errors in the transcript with the text generation model before translation (default: VSUB_REFINE, config, or off; uses --glossary, --prompt, and --context; timing and line count are kept)
+  --no-refine                                       Do not refine the transcript, even if VSUB_REFINE or the config turns it on
+  --keyterms                                        Also send glossary source terms as keyterms to OpenRouter's elevenlabs/scribe models (costs about 25% more); by default only microsoft/mai-transcribe-2.5 receives them, at no extra cost (default: VSUB_KEYTERMS, config, or mai-transcribe-2.5 only; up to 100 terms)
+  --no-keyterms                                     Do not send glossary keyterms to any model, including microsoft/mai-transcribe-2.5, even if VSUB_KEYTERMS or the config turns them on
+  --force-translate                                 Force translation even if detected language matches target language (default: false)
+  --max-length <chars>                              Max characters per subtitle entry before automatic splitting
+  --max-duration <seconds>                          Max display duration in seconds per subtitle entry (default: 7)
+  --no-reflow                                       Disable automatic splitting and reflowing of long subtitle segments
+  --stdout                                          Output subtitles directly to stdout instead of saving to file (default: false)
+  --verbose                                         Output detailed log messages (default: false)
+  -h, --help                                        display help for command
 
 Commands:
-  batch <targets...>            Process multiple media files in bulk (directories, multiple files, or glob patterns)
-  translate <subtitle-file>     Directly translate an existing subtitle file (.srt) into target language(s) via Gemini or OpenRouter
-  burn <video-file> <sub-file>  Burn an existing subtitle file (.srt) directly into a video file via FFmpeg (hardsub)
-  embed <video> [sub-files...]  Embed subtitle files (.srt) as soft subtitle tracks and/or chapters into a video via FFmpeg stream copy
-  chapters <file>               Generate video chapters (table of contents) from media or subtitle files via Gemini or OpenRouter
-  summarize <file>              Generate structured summary and key topic highlights from media or subtitle files via Gemini or OpenRouter
-  init                          Interactive setup wizard to choose the transcription and text generation providers and verify API keys, FFmpeg, and preferences
-  update [options]              Update vsub-cli standalone binary to the latest release (alias: upgrade)
-  cache (path|stats|clean)      Manage intermediate transcription and translation cache
-  config (path|show|set|init)   Manage global configuration settings
-  licenses [options]            Display third-party open-source software licenses and legal notices
+  update|upgrade [options]                          Update vsub-cli standalone binary to the latest release
+  licenses [options]                                Display third-party open source licenses and legal notices
+  config                                            Manage global configuration settings
+  init [options]                                    Interactive setup wizard to choose the transcription and text generation providers and verify API keys, FFmpeg, and preferences
+  cache                                             Manage intermediate transcription and translation cache
+  chapters [options] <file>                         Generate video chapters (table of contents) from media or subtitle files via Gemini or OpenRouter
+  summarize [options] <file>                        Generate structured summary and key topic highlights from media or subtitle files via Gemini or OpenRouter
+  translate [options] <subtitle-file>               Directly translate an existing subtitle file (.srt) into target language(s) via Gemini or OpenRouter
+  burn [options] <video-file> <subtitle-file>       Burn an existing subtitle file (.srt) directly into a video file via FFmpeg (hardsub)
+  embed [options] <video-file> [subtitle-files...]  Embed subtitle files (.srt) as soft subtitle tracks and/or chapters into a video via FFmpeg stream copy
+  batch [options] <targets...>                      Process multiple media files in bulk (directories, multiple files, or glob patterns)
 ```
+
+Run `vsub <command> --help` to see the options and subcommands of each command (for example, `vsub cache --help`).
 
 ---
 
@@ -441,6 +449,7 @@ Use a `.txt`, `.json`, or `.vtt` file from `vsub chapters`, and edit the titles 
 Control how long speech segments are split and how context is preserved across translation chunks:
 ```bash
 # Customize maximum characters and duration per subtitle segment
+# (defaults: 32 characters for CJK subtitles, 75 for others; 7 seconds)
 vsub video.mp4 -t ja --max-length 28 --max-duration 5
 
 # Disable automatic segment splitting to keep the segment boundaries from transcription
