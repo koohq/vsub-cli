@@ -23,6 +23,7 @@ export interface ChunkTranscription {
 
 export interface TranscribeChunkOptions {
   diarize?: boolean | undefined;
+  keyterms?: string[] | undefined;
   prompt?: string | undefined;
   model?: string | undefined;
   verbose?: boolean | undefined;
@@ -120,6 +121,7 @@ export function normalizeLanguageCode(lang?: string): string | undefined {
 
 export interface TranscribeAudioSegmentsOptions {
   diarize?: boolean | undefined;
+  keyterms?: string[] | undefined;
   prompt?: string | undefined;
   model?: string | undefined;
   durations?: number[] | undefined;
@@ -156,6 +158,7 @@ export async function transcribeAudioSegments(
 
     const chunk = await transcriber.transcribe(audioPath, {
       ...(options?.diarize ? { diarize: true } : {}),
+      ...(options?.keyterms?.length ? { keyterms: options.keyterms } : {}),
       prompt: options?.prompt,
       model: options?.model,
       verbose,

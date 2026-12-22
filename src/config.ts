@@ -75,6 +75,14 @@ export function resolveRefine(
 export const resolveDiarize = resolveRefine;
 export const resolveAutoContext = resolveRefine;
 
+/** Resolves glossary keyterms: --keyterms/--no-keyterms, then VSUB_KEYTERMS/config, leaving unset as undefined. */
+export function resolveKeyterms(
+  cliKeyterms: boolean | undefined,
+  configKeyterms: boolean | undefined,
+): boolean | undefined {
+  return cliKeyterms ?? configKeyterms;
+}
+
 export function resolveReflowLimits(
   options: { maxLength?: unknown; maxDuration?: unknown },
   configMaxLength: number | undefined,
@@ -115,6 +123,8 @@ export interface AppConfig {
   refine?: boolean | undefined;
   /** Speaker detection: VSUB_DIARIZE, then the config file; only sent to OpenRouter models accepted by supportsOpenRouterDiarize(). */
   diarize?: boolean | undefined;
+  /** Glossary keyterms on OpenRouter: VSUB_KEYTERMS, then the config file; when unset, sent only to microsoft/mai-transcribe-2.5. */
+  keyterms?: boolean | undefined;
   autoContext?: boolean | undefined;
   burnPosition?: string | undefined;
   burnFontSize?: string | number | undefined;
@@ -335,6 +345,9 @@ export function getConfig(cliFfmpegPath?: string, cliLang?: string): AppConfig {
   const diarize =
     parseBooleanSetting(process.env["VSUB_DIARIZE"]) ??
     (typeof globalConfig.diarize === "boolean" ? globalConfig.diarize : undefined);
+  const keyterms =
+    parseBooleanSetting(process.env["VSUB_KEYTERMS"]) ??
+    (typeof globalConfig.keyterms === "boolean" ? globalConfig.keyterms : undefined);
   const autoContext =
     parseBooleanSetting(process.env["VSUB_AUTO_CONTEXT"]) ??
     (typeof globalConfig.autoContext === "boolean" ? globalConfig.autoContext : undefined);
@@ -417,6 +430,7 @@ export function getConfig(cliFfmpegPath?: string, cliLang?: string): AppConfig {
     maxLength,
     refine,
     diarize,
+    keyterms,
     autoContext,
     burnPosition,
     burnFontSize,

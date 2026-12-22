@@ -170,7 +170,7 @@ vsub は、次の順で文字起こしの提供元を決めます。
 `vsub-cli` を更新しても、そのまま Groq を使い続けられます。これまでの文字起こしのキャッシュも有効です。自動選択で Groq になったときは、OpenRouter を勧める案内が 1 行表示されます。この案内を消すには、`VSUB_STT_PROVIDER=groq` または `vsub config set --stt-provider groq` で Groq を明示してください。
 
 ### OpenRouter をお使いの方へ
-OpenRouter の既定の文字起こしモデルは `microsoft/mai-transcribe-2.5` になりました（前は `elevenlabs/scribe-v2`）。話者の判別（`--diarize`）が有効で、モデルを指定していないときは、`elevenlabs/scribe-v3` を使うようになりました（前は `elevenlabs/scribe-v2`）。試したところ、話者の判別は Scribe v2 と同じく正確で、料金は安くなります。前の既定で作った文字起こしのキャッシュは使わないので、もう一度処理するファイルは、文字起こしと翻訳をやり直します。MAI-Transcribe 2.5 が既定になる前に `vsub init` を実行した場合は、設定ファイルの `openrouterSttModel` に `elevenlabs/scribe-v2` が残っています。新しい既定に合わせるなら、設定ファイルからその行を消してください（場所は `vsub config path` で分かります）。`--diarize` も含めていつも MAI-Transcribe 2.5 を使うなら、`vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5` を実行してください。話者の判別で Scribe v2 を使い続けるなら、`--diarize` を使うときに `--stt-model elevenlabs/scribe-v2` を足してください。
+OpenRouter の既定の文字起こしモデルは `microsoft/mai-transcribe-2.5` になりました（前は `elevenlabs/scribe-v2`）。話者の判別（`--diarize`）が有効で、モデルを指定していないときは、`elevenlabs/scribe-v3` を使うようになりました（前は `elevenlabs/scribe-v2`）。試したところ、話者の判別は Scribe v2 と同じく正確で、料金は安くなります。前の既定で作った文字起こしのキャッシュは使わないので、もう一度処理するファイルは、文字起こしと翻訳をやり直します。MAI-Transcribe 2.5 が既定になる前に `vsub init` を実行した場合は、設定ファイルの `openrouterSttModel` に `elevenlabs/scribe-v2` が残っています。新しい既定に合わせるなら、設定ファイルからその行を消してください（場所は `vsub config path` で分かります）。`--diarize` も含めていつも MAI-Transcribe 2.5 を使うなら、`vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5` を実行してください。話者の判別で Scribe v2 を使い続けるなら、`--diarize` を使うときに `--stt-model elevenlabs/scribe-v2` を足してください。用語集を使って `microsoft/mai-transcribe-2.5` で文字起こししている方は、この更新から用語集の元の語が keyterms として送られるため、前のキャッシュは使われず、同じファイルは文字起こしと翻訳が作り直しになります（`microsoft/mai-transcribe-2.5` は料金が変わらない）。前の動きのままにするには、`--no-keyterms` か `vsub config set --keyterms false` を使ってください。
 
 ### モデルと認識のヒント
 * **モデル**:
@@ -180,7 +180,14 @@ OpenRouter の既定の文字起こしモデルは `microsoft/mai-transcribe-2.5
   - **OpenRouter で動作を確かめたモデルは `microsoft/mai-transcribe-2.5`・`elevenlabs/scribe-v3`・`elevenlabs/scribe-v2` です**。ほかのモデルも `--stt-model` で指定できますが、確かめていないため、動かないことがあります。
   - モデルは、区切りごと（または単語ごと）の開始・終了時刻を含む結果（`verbose_json`）を返せる必要があります。時刻を返さないモデルでは字幕を作れないため、エラーで止まります。
 * **認識のヒント**:
-  - 認識のヒント（`--whisper-prompt` と、`--glossary` から取り出した用語）は、Groq の Whisper と openai-compatible の提供元にだけ送ります。OpenRouter には送りません。
+  - 認識のヒント（`--whisper-prompt` と、`--glossary` から取り出した用語）は、Groq の Whisper と openai-compatible の提供元に送ります。自由文のヒントは OpenRouter に送りません。
+  - OpenRouter では、用語集の元の語を keyterms として送り、認識に効かせます。既定では `microsoft/mai-transcribe-2.5` にだけ送ります（料金は変わらない）。
+  - `--keyterms`（または `VSUB_KEYTERMS=true`・`vsub config set --keyterms true`）で、`elevenlabs/scribe` のモデル（`--diarize` の既定の `elevenlabs/scribe-v3` を含む）にも送ります。料金が約 25% 上がります（1 時間あたり約 0.05 ドル）。
+  - `--no-keyterms`（または `VSUB_KEYTERMS=false`・`vsub config set --keyterms false`）で、どのモデルにも送りません。既定に戻すには、設定ファイル（`vsub config path`）の `keyterms` の行を消してください。
+  - ほかの OpenRouter のモデルには送りません（`--keyterms` のときは警告を 1 行出します）。Groq と openai-compatible は、今までどおり認識のヒントとして使います。`--whisper-prompt` は keyterms に使いません。
+  - 1 語は 50 文字・5 単語までで、`< > { } [ ] \` を含む語は送りません。重複をまとめて先頭 100 語まで送ります。外した語があるときは警告を 1 行出します。
+  - 文字起こしのキャッシュは、送る語句とその順ごとに分かれます（用語集の元の語を変えると作り直しになります）。
+  - 私たちの試験（固有名詞の多い日本語の素材）では、用語の当たりが `microsoft/mai-transcribe-2.5` で 24/45 → 42/45、`elevenlabs/scribe-v3` で 16/45 → 44/45 になりました。
 
 ---
 
@@ -321,6 +328,8 @@ Options:
   --save-original               翻訳した字幕と一緒に、文字起こしした原文の字幕も保存する (既定: false)
   --refine                      翻訳の前に、文章の生成モデルで文字起こしの認識の誤りを直す (既定: VSUB_REFINE、設定ファイル、または無効。--glossary、--prompt、--context を使う。時刻と行数は変えない)
   --no-refine                   VSUB_REFINE や設定ファイルで有効になっていても、文字起こしを修正しない
+  --keyterms                    用語集の元の語を OpenRouter の elevenlabs/scribe のモデルにも keyterms として送る (料金が約 25% 上がる)。既定では microsoft/mai-transcribe-2.5 にだけ追加の費用なしで送る (既定: VSUB_KEYTERMS、設定ファイル、または mai-transcribe-2.5 のみ。100 語まで)
+  --no-keyterms                 VSUB_KEYTERMS や設定ファイルで有効になっていても、microsoft/mai-transcribe-2.5 を含めどのモデルにも keyterms を送らない
   --diarize                     OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 に話者の判別を頼み（モデルを指定していなければ elevenlabs/scribe-v3）、翻訳に渡す。話者が変わる所でも字幕を切る (既定: VSUB_DIARIZE、設定ファイル、または無効)
   --no-diarize                  VSUB_DIARIZE や設定ファイルで有効になっていても、話者の判別を頼まない
   --force-translate             検出した言語が翻訳先と同じでも翻訳する (既定: false)
@@ -467,7 +476,7 @@ vsub video.mp4 -t ja,zh --glossary ./glossary.json
 ```
 
 > [!TIP]
-> Groq の Whisper（または openai-compatible の提供元）で文字起こしする場合は、`--whisper-prompt` を省略しても、`--glossary` の原語（`Large Language Model, Agentic AI`）が認識のヒントとして自動で渡され、音声認識の精度も上がります（OpenRouter には送りません）。
+> Groq の Whisper（または openai-compatible の提供元）で文字起こしする場合は、`--whisper-prompt` を省略しても、`--glossary` の原語（`Large Language Model, Agentic AI`）が認識のヒントとして自動で渡され、音声認識の精度も上がります。OpenRouter では keyterms として送ります（[モデルと認識のヒント](#モデルと認識のヒント)を参照）。
 
 #### 翻訳の口調や指示を変える
 ```bash
@@ -526,7 +535,7 @@ vsub summarize video.mp4 -t ja
 vsub summarize interview.srt -f txt # プレーンテキストで出力する
 ```
 
-`--glossary`（省略時は `VSUB_GLOSSARY` または `vsub config set --glossary` で保存した用語集）を出力の言語で読み、章の題と要約の名前・用語の書き方にも使います。Groq では認識のヒントにもなるので、メインのコマンドと同じ `--glossary` を付ければ文字起こしのキャッシュを使い回せます。
+`--glossary`（省略時は `VSUB_GLOSSARY` または `vsub config set --glossary` で保存した用語集）を出力の言語で読み、章の題と要約の名前・用語の書き方にも使います。Groq では認識のヒント、OpenRouter では keyterms になるので、メインのコマンドと同じ `--glossary`（と `--keyterms` / `--no-keyterms`）を付ければ文字起こしのキャッシュを使い回せます。
 章・要約に `--refine` を付けると、作成の前に文字起こしを直します（詳しくは [文字起こしの修正](#12-文字起こしの修正--refine)）。
 
 動画プレイヤーで章を表示するには、`vsub embed --chapters` で章を動画に埋め込みます。
@@ -587,6 +596,7 @@ vsub config set --lang ja --prompt "丁寧な敬体で翻訳" --glossary "./glos
 vsub config set --target-lang ja,en
 vsub config set --refine true
 vsub config set --diarize true
+vsub config set --keyterms true
 vsub config set --max-length 32 --burn-position bottom --burn-font-size medium
 vsub config set --stt-provider openrouter --openrouter-key "your_openrouter_key"
 vsub config set --llm-provider openrouter

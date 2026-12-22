@@ -20,6 +20,8 @@ export const ja: typeof en = {
     cacheHitBadge: " [キャッシュ利用 ⚡]",
     cachedBadge: "キャッシュ利用 ⚡",
     whisperPrompt: "認識ヒント",
+    keyterms: "keyterms",
+    keytermsValue: (count: number) => `${count} 語`,
     speakers: "話者",
     speakerLabels: (count: number) => `ラベル ${count} 個`,
     detectedLanguage: "検出言語",
@@ -66,6 +68,10 @@ export const ja: typeof en = {
       `${lang} の場面メモを作れませんでした。メモなしで翻訳します（${reason}）`,
     diarizeUnsupported: (model: string) =>
       `話者の判別（--diarize）は、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 にだけ頼みます。「${model}」には頼みません。`,
+    keytermsSkipped: (sent: number, total: number, skipped: number) =>
+      `keyterms: 用語集の ${total} 語のうち ${sent} 語を送ります。${skipped} 語は送りません（50 文字・5 単語を超える、< > { } [ ] \\ を含む、または 100 語より後）`,
+    keytermsUnsupported: (model: string) =>
+      `keyterms は、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 にだけ送ります。「${model}」には送りません。`,
     translationSaved: (lang: string, saved: number, total: number) =>
       `ℹ️ ${lang} の翻訳は ${total} チャンクのうち ${saved} を保存しました。同じコマンドをもう一度実行すると、続きから翻訳します。`,
     translationResuming: (lang: string, saved: number, total: number) =>
@@ -440,6 +446,7 @@ export const ja: typeof en = {
       textGeneration: "文章の生成",
       refine: "文字起こしの修正",
       diarize: "話者の判別",
+      keyterms: "用語集の keyterms",
       autoContext: "自動の場面メモ",
       ffmpegPath: "FFmpeg のパス",
       whisperPrompt: "認識ヒント",
@@ -466,6 +473,7 @@ export const ja: typeof en = {
     notConfigured: "(未設定)",
     enabled: "有効",
     disabled: "無効",
+    keytermsDefault: "既定（microsoft/mai-transcribe-2.5 にだけ送る）",
     chars: (n: number) => `${n} 文字`,
     invalidProvider: (provider: string) => `不明な提供元 "${provider}"`,
     setNothing:
@@ -476,6 +484,8 @@ export const ja: typeof en = {
       `${flag} の URL が正しくありません: "${value}"。${example} のような http:// か https:// の URL を指定してください。`,
     invalidDiarize: (value: string) =>
       `--diarize の値が正しくありません: "${value}"。true か false を指定してください。`,
+    invalidKeyterms: (value: string) =>
+      `--keyterms の値が正しくありません: "${value}"。true か false を指定してください。`,
     invalidAutoContext: (value: string) =>
       `--auto-context の値が正しくありません: "${value}"。true か false を指定してください。`,
     invalidRefine: (value: string) =>

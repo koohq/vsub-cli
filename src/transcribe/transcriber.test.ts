@@ -89,6 +89,25 @@ describe("transcriber.ts", () => {
   });
 
   describe("transcribeAudioSegments", () => {
+    it.each([
+      { keyterms: ["用語A", "用語B"], forwarded: true },
+      { keyterms: [], forwarded: false },
+      { keyterms: undefined, forwarded: false },
+    ])(
+      "forwards keyterms=%j to every chunk only when non-empty",
+      async ({ keyterms, forwarded }) => {
+        const transcriber = createFakeTranscriber([{}, {}]);
+        await transcribeAudioSegments(["a.m4a", "b.m4a"], transcriber, false, undefined, {
+          keyterms,
+        });
+        expect(transcriber.transcribe).toHaveBeenCalledTimes(2);
+        for (const [, options] of transcriber.transcribe.mock.calls) {
+          if (forwarded) expect(options).toMatchObject({ keyterms });
+          else expect(options).not.toHaveProperty("keyterms");
+        }
+      },
+    );
+
     it.each([true, false])(
       "forwards diarize=%s to every chunk only when enabled",
       async (diarize) => {

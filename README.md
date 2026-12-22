@@ -170,7 +170,7 @@ vsub selects the transcription provider in the following order of precedence:
 Existing Groq users can update `vsub-cli` and continue using Groq seamlessly; your existing transcription cache remains valid. When Groq is selected automatically, a one-line recommendation for OpenRouter is shown. To silence this recommendation, explicitly set Groq as your provider with `VSUB_STT_PROVIDER=groq` or `vsub config set --stt-provider groq`.
 
 ### For Existing OpenRouter Users
-The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5` (previously `elevenlabs/scribe-v2`). With speaker labels on (`--diarize`) and no model set, vsub now uses `elevenlabs/scribe-v3` (previously `elevenlabs/scribe-v2`); in our test it labeled speakers as accurately as Scribe v2, and it costs less. Transcripts cached with a previous default are not reused, so files you process again are transcribed and translated again. If you ran `vsub init` before MAI-Transcribe 2.5 became the default, your config file keeps `elevenlabs/scribe-v2` as `openrouterSttModel`. To follow the new defaults, delete that line from the config file (`vsub config path` shows where it is). To use MAI-Transcribe 2.5 for every run, including `--diarize`, run `vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5`. To keep using Scribe v2 for speaker labels, add `--stt-model elevenlabs/scribe-v2` when you use `--diarize`.
+The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5` (previously `elevenlabs/scribe-v2`). With speaker labels on (`--diarize`) and no model set, vsub now uses `elevenlabs/scribe-v3` (previously `elevenlabs/scribe-v2`); in our test it labeled speakers as accurately as Scribe v2, and it costs less. Transcripts cached with a previous default are not reused, so files you process again are transcribed and translated again. If you ran `vsub init` before MAI-Transcribe 2.5 became the default, your config file keeps `elevenlabs/scribe-v2` as `openrouterSttModel`. To follow the new defaults, delete that line from the config file (`vsub config path` shows where it is). To use MAI-Transcribe 2.5 for every run, including `--diarize`, run `vsub config set --openrouter-stt-model microsoft/mai-transcribe-2.5`. To keep using Scribe v2 for speaker labels, add `--stt-model elevenlabs/scribe-v2` when you use `--diarize`. If you use a glossary with `microsoft/mai-transcribe-2.5`, glossary source terms are now sent as keyterms, so previous caches are not reused and the same files are transcribed and translated again (at no extra cost on `microsoft/mai-transcribe-2.5`). To keep the previous behavior, use `--no-keyterms` or `vsub config set --keyterms false`.
 
 ### Models & Recognition Hints
 * **Models**:
@@ -180,7 +180,14 @@ The default OpenRouter transcription model is now `microsoft/mai-transcribe-2.5`
   - **The tested OpenRouter models are `microsoft/mai-transcribe-2.5`, `elevenlabs/scribe-v3`, and `elevenlabs/scribe-v2`**. While other models can be specified with `--stt-model`, they are untested and may not work.
   - The model must return timestamped segments or words (`verbose_json`). Models that return plain text only cannot produce subtitles, and vsub stops with an error.
 * **Recognition Hints**:
-  - Recognition prompt hints (`--whisper-prompt` and terms extracted from `--glossary`) are sent only to Groq Whisper and the openai-compatible provider. They are not sent to OpenRouter.
+  - Recognition prompt hints (`--whisper-prompt` and terms extracted from `--glossary`) are sent to Groq Whisper and the openai-compatible provider. Free-text hints are not sent to OpenRouter.
+  - On OpenRouter, glossary source terms are sent as keyterms to improve recognition. By default, only `microsoft/mai-transcribe-2.5` receives them (at no extra cost).
+  - Use `--keyterms` (or `VSUB_KEYTERMS=true`, `vsub config set --keyterms true`) to also send them to `elevenlabs/scribe` models (including `elevenlabs/scribe-v3`, the default with `--diarize`). This costs about 25% more (about $0.05 per hour).
+  - Use `--no-keyterms` (or `VSUB_KEYTERMS=false`, `vsub config set --keyterms false`) to send them to no model. To return to the default, delete the `keyterms` line from the config file (`vsub config path`).
+  - Other OpenRouter models do not receive keyterms (with `--keyterms`, one warning is shown). Groq and openai-compatible continue using glossary terms as recognition hints. `--whisper-prompt` is never used for keyterms.
+  - Each term may contain up to 50 characters and 5 words, and terms containing `< > { } [ ] \` are omitted. Duplicate terms are merged and only the first 100 valid terms are sent. When any terms are omitted, one warning is shown.
+  - Transcription caches are separated by the sent terms and their order (changing glossary source terms triggers re-transcription).
+  - In our test on a Japanese sample rich in proper nouns, matched glossary terms improved from 24/45 to 42/45 on `microsoft/mai-transcribe-2.5`, and from 16/45 to 44/45 on `elevenlabs/scribe-v3`.
 
 ---
 
@@ -319,6 +326,8 @@ Options:
   --save-original               Save original transcription subtitle file alongside the result (default: false)
   --refine                      Correct speech recognition errors in the transcript with the text generation model before translation (default: VSUB_REFINE, config, or off; uses --glossary, --prompt, and --context; timing and line count are kept)
   --no-refine                   Do not refine the transcript, even if VSUB_REFINE or the config turns it on
+  --keyterms                    Also send glossary source terms as keyterms to OpenRouter's elevenlabs/scribe models (costs about 25% more); by default only microsoft/mai-transcribe-2.5 receives them, at no extra cost (default: VSUB_KEYTERMS, config, or mai-transcribe-2.5 only; up to 100 terms)
+  --no-keyterms                 Do not send glossary keyterms to any model, including microsoft/mai-transcribe-2.5, even if VSUB_KEYTERMS or the config turns them on
   --diarize                     Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v3 unless a model is set) and pass them to translation; subtitles are also cut where the speaker changes (default: VSUB_DIARIZE, config, or off)
   --no-diarize                  Do not ask for speaker labels, even if VSUB_DIARIZE or the config turns them on
   --force-translate             Force translation even if detected language matches target language (default: false)
@@ -465,7 +474,7 @@ vsub video.mp4 -t ja,zh --glossary ./glossary.json
 ```
 
 > [!TIP]
-> When transcribing with Groq Whisper (or the openai-compatible provider), source terms from `--glossary` (`Large Language Model, Agentic AI`) are automatically passed to Whisper as recognition hints even when `--whisper-prompt` is omitted, improving speech recognition accuracy as well (they are not sent to OpenRouter).
+> When transcribing with Groq Whisper (or the openai-compatible provider), source terms from `--glossary` (`Large Language Model, Agentic AI`) are automatically passed to Whisper as recognition hints even when `--whisper-prompt` is omitted, improving speech recognition accuracy as well. On OpenRouter, they are sent as keyterms (see [Models & Recognition Hints](#models--recognition-hints)).
 
 #### Custom Translation Tone & Instructions
 ```bash
@@ -523,7 +532,7 @@ vsub summarize video.mp4 -t ja
 vsub summarize interview.srt -f txt # Output plain text summary
 ```
 
-`--glossary` (or, when omitted, `VSUB_GLOSSARY` or the glossary saved with `vsub config set --glossary`) also controls names and terms in chapter titles and summaries, using the output language's glossary entries. On Groq it also supplies recognition hints, so use the same `--glossary` as the main command to reuse its transcription cache.
+`--glossary` (or, when omitted, `VSUB_GLOSSARY` or the glossary saved with `vsub config set --glossary`) also controls names and terms in chapter titles and summaries, using the output language's glossary entries. On Groq it supplies recognition hints and on OpenRouter it supplies keyterms, so use the same `--glossary` (and `--keyterms` / `--no-keyterms`) as the main command to reuse its transcription cache.
 Use `--refine` with chapters or summaries to correct the transcript first (see [Transcript refinement](#12-transcript-refinement---refine)).
 
 Use `vsub embed --chapters` to make chapters available in video players.
@@ -584,6 +593,7 @@ vsub config set --lang ja --prompt "Translate politely" --glossary "./glossary.j
 vsub config set --target-lang ja,en
 vsub config set --refine true
 vsub config set --diarize true
+vsub config set --keyterms true
 vsub config set --max-length 32 --burn-position bottom --burn-font-size medium
 vsub config set --stt-provider openrouter --openrouter-key "your_openrouter_key"
 vsub config set --llm-provider openrouter

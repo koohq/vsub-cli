@@ -230,6 +230,47 @@ describe("CLI integration harness", () => {
     { command: "batch", args: ["batch", "videos"], run: () => runBatchPipeline },
     { command: "chapters", args: ["chapters", "video.mp4"], run: () => processChaptersPipeline },
     { command: "summarize", args: ["summarize", "video.mp4"], run: () => processSummaryPipeline },
+  ])("$command keyterms flags", ({ command, args, run }) => {
+    it("documents keyterms in help in the expected position", () => {
+      const program = createProgram();
+      const cmd =
+        command === "main" ? program : program.commands.find((item) => item.name() === command);
+      const help = stripVTControlCharacters(cmd?.helpInformation() ?? "").replace(/\s+/g, " ");
+      expect(help).toContain(
+        "--keyterms Also send glossary source terms as keyterms to OpenRouter's elevenlabs/scribe models (costs about 25% more); by default only microsoft/mai-transcribe-2.5 receives them, at no extra cost (default: VSUB_KEYTERMS, config, or mai-transcribe-2.5 only; up to 100 terms)",
+      );
+      expect(help).toContain(
+        "--no-keyterms Do not send glossary keyterms to any model, including microsoft/mai-transcribe-2.5, even if VSUB_KEYTERMS or the config turns them on",
+      );
+      const optionNames = cmd?.options.map((opt) => opt.long) ?? [];
+      const anchor = command === "main" || command === "batch" ? "--no-refine" : "--no-diarize";
+      expect(optionNames[optionNames.indexOf(anchor) + 1]).toBe("--keyterms");
+      expect(optionNames[optionNames.indexOf("--keyterms") + 1]).toBe("--no-keyterms");
+    });
+
+    it.each([
+      { flags: [], expected: undefined },
+      { flags: ["--keyterms"], expected: true },
+      { flags: ["--no-keyterms"], expected: false },
+      { flags: ["--keyterms", "--no-keyterms"], expected: false },
+      { flags: ["--no-keyterms", "--keyterms"], expected: true },
+    ])("forwards $flags as $expected", async ({ flags, expected }) => {
+      await runCli(...args, ...flags);
+      expect(vi.mocked(run()).mock.calls[0]?.[0].keyterms).toBe(expected);
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["translate", "burn", "embed"])("does not add keyterms flags to %s", (name) => {
+    const command = createProgram().commands.find((cmd) => cmd.name() === name);
+    expect(command?.options.some((option) => option.long?.includes("keyterms"))).toBe(false);
+  });
+
+  describe.each([
+    { command: "main", args: ["video.mp4"], run: () => processMediaPipeline },
+    { command: "batch", args: ["batch", "videos"], run: () => runBatchPipeline },
+    { command: "chapters", args: ["chapters", "video.mp4"], run: () => processChaptersPipeline },
+    { command: "summarize", args: ["summarize", "video.mp4"], run: () => processSummaryPipeline },
   ])("$command speaker flags", ({ command, args, run }) => {
     it.each([
       { flags: [], expected: undefined },
@@ -2789,7 +2830,7 @@ describe("CLI integration harness", () => {
           const rows: string[] = logSpy.mock.calls
             .map(([text]: unknown[]) => stripVTControlCharacters(String(text)))
             .filter((line: string) => line.includes(":") && !line.includes("Config File:"));
-          expect(rows.length).toBe(withOptional ? 23 : 12);
+          expect(rows.length).toBe(withOptional ? 24 : 13);
           expect(rows.map((line) => ui.displayWidth(line.slice(0, line.indexOf(":"))))).toEqual(
             rows.map(
               () => (withOptional ? "OpenRouter STT Model" : "OpenRouter API Key").length + 1,
@@ -2949,6 +2990,55 @@ describe("CLI integration harness", () => {
       await runCli("config", "show");
       expect(stripVTControlCharacters(logSpy.mock.calls.flat().join("\n"))).toContain(
         getI18n(lang).config.showLabels.autoContext,
+      );
+    });
+
+    it.each(["true", "false"])("saves keyterms default %s without other options", async (value) => {
+      placeConfig({ prompt: "test prompt" });
+      await runCli("config", "set", "--keyterms", value);
+      expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual({
+        prompt: "test prompt",
+        keyterms: value === "true",
+      });
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+
+    describe.each(["en", "ja"] as const)("%s keyterms settings", (lang) => {
+      it("rejects invalid values without saving", async () => {
+        placeConfig({ lang, keyterms: true });
+        const before = fs.readFileSync(configPath, "utf8");
+        await runCli("config", "set", "--keyterms", "maybe", "--prompt", "Changed");
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        expect(stripVTControlCharacters(errorSpy.mock.calls.flat().join("\n"))).toContain(
+          lang === "en"
+            ? 'Invalid value for --keyterms: "maybe". Use true or false.'
+            : '--keyterms の値が正しくありません: "maybe"。true か false を指定してください。',
+        );
+        expect(fs.readFileSync(configPath, "utf8")).toBe(before);
+        expect(saveGlobalConfig).not.toHaveBeenCalled();
+      });
+
+      it.each([undefined, true, false])(
+        "shows keyterms setting %s directly below speaker labels",
+        async (keyterms) => {
+          placeConfig({ lang, ...(keyterms !== undefined ? { keyterms } : {}) });
+          await runCli("config", "show");
+          const rows = stripVTControlCharacters(logSpy.mock.calls.flat().join("\n")).split("\n");
+          const m = getI18n(lang).config;
+          const index = rows.findIndex((line) => line.includes(m.showLabels.diarize));
+          const expectedValue =
+            keyterms === true
+              ? m.enabled
+              : keyterms === false
+                ? m.disabled
+                : lang === "en"
+                  ? "Default (microsoft/mai-transcribe-2.5 only)"
+                  : "既定（microsoft/mai-transcribe-2.5 にだけ送る）";
+          expect(rows[index + 1]?.split(" : ").map((part) => part.trim())).toEqual([
+            lang === "en" ? "Glossary Keyterms" : "用語集の keyterms",
+            expectedValue,
+          ]);
+        },
       );
     });
 
@@ -3327,7 +3417,8 @@ describe("CLI integration harness", () => {
           return configCmd?.commands.find((c) => c.name() === "set")?.helpInformation() ?? "";
         },
         expectedPhrases: [
-          "transcript refinement",
+          "transcript refinement, speaker labels, glossary keyterms, scene notes, or FFmpeg path",
+          "--keyterms <boolean> Glossary keyterms on OpenRouter in the main command, batch, chapters, and summarize: true also sends them to elevenlabs/scribe models (costs extra), false sends them to no model (when unset: microsoft/mai-transcribe-2.5 only) (true/false)",
           "--refine <boolean> Refine the transcript with the text generation model by default in the main command, batch, translate, chapters, and summarize (true/false)",
           "Default translation instruction prompt",
           "Default concurrent translation requests (e.g. 3)",

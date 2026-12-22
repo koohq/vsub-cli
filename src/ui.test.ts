@@ -12,6 +12,24 @@ import {
 } from "./ui.js";
 
 describe("ui module", () => {
+  it.each(["en", "ja"] as const)("shows keyterms counts right after Whisper Hint in %s", (lang) => {
+    const data = { durationMs: 0, entriesCount: 1, outputFiles: [] };
+    const rows = stripVTControlCharacters(
+      formatSummaryBox(
+        { ...data, whisperPrompt: "Term A", keytermsCount: 12, speakersCount: 2 },
+        lang,
+      ),
+    ).split("\n");
+    const whisperIndex = rows.findIndex((row) =>
+      row.includes(lang === "ja" ? "認識ヒント" : "Whisper Hint"),
+    );
+    expect(rows[whisperIndex + 1]).toContain(lang === "ja" ? "keyterms" : "Keyterms");
+    expect(rows[whisperIndex + 1]).toContain(lang === "ja" ? "12 語" : "12 terms");
+    expect(rows[whisperIndex + 2]).toContain(lang === "ja" ? "話者" : "Speakers");
+    expect(formatSummaryBox(data, lang)).not.toMatch(/keyterms/i);
+    expect(formatSummaryBox({ ...data, keytermsCount: 0 }, lang)).not.toMatch(/keyterms/i);
+  });
+
   it.each(["en", "ja"] as const)("shows speaker counts only when present in %s", (lang) => {
     const data = { durationMs: 0, entriesCount: 1, outputFiles: [] };
     const box = stripVTControlCharacters(formatSummaryBox({ ...data, speakersCount: 2 }, lang));

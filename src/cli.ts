@@ -282,6 +282,8 @@ function addTextTaskOptions(command: Command, texts: TextTaskOptionTexts): Comma
       "--no-diarize",
       "Do not ask for speaker labels, even if VSUB_DIARIZE or the config turns them on",
     )
+    .option("--keyterms", KEYTERMS_HELP)
+    .option("--no-keyterms", NO_KEYTERMS_HELP)
     .option(
       "--stt-provider <provider>",
       "Transcription provider: openrouter, groq, or openai-compatible (default: VSUB_STT_PROVIDER, config, or chosen from your API keys)",
@@ -309,6 +311,7 @@ function addTextTaskOptions(command: Command, texts: TextTaskOptionTexts): Comma
 interface TextTaskActionOptions {
   refine?: boolean | undefined;
   diarize?: boolean | undefined;
+  keyterms?: boolean | undefined;
   targetLang?: string;
   format?: string;
   output?: string;
@@ -350,6 +353,7 @@ function createTextTaskAction<Format>(
         inputFile: file,
         refine: options.refine,
         diarize: options.diarize,
+        keyterms: options.keyterms,
         targetLang: options.targetLang,
         format,
         output: options.output,
@@ -386,6 +390,11 @@ function createTextTaskAction<Format>(
     }
   };
 }
+
+const KEYTERMS_HELP =
+  "Also send glossary source terms as keyterms to OpenRouter's elevenlabs/scribe models (costs about 25% more); by default only microsoft/mai-transcribe-2.5 receives them, at no extra cost (default: VSUB_KEYTERMS, config, or mai-transcribe-2.5 only; up to 100 terms)";
+const NO_KEYTERMS_HELP =
+  "Do not send glossary keyterms to any model, including microsoft/mai-transcribe-2.5, even if VSUB_KEYTERMS or the config turns them on";
 
 function addMediaOptions(command: Command): Command {
   command
@@ -469,6 +478,8 @@ function addMediaOptions(command: Command): Command {
       "--no-refine",
       "Do not refine the transcript, even if VSUB_REFINE or the config turns it on",
     )
+    .option("--keyterms", KEYTERMS_HELP)
+    .option("--no-keyterms", NO_KEYTERMS_HELP)
     .option(
       "--force-translate",
       "Force translation even if detected language matches target language",
@@ -680,6 +691,14 @@ export function createProgram(): Command {
         [labels.textGeneration, textGenText],
         [labels.refine, resolvedConfig.refine === true ? m.enabled : m.disabled],
         [labels.diarize, resolvedConfig.diarize === true ? m.enabled : m.disabled],
+        [
+          labels.keyterms,
+          resolvedConfig.keyterms === true
+            ? m.enabled
+            : resolvedConfig.keyterms === false
+              ? m.disabled
+              : m.keytermsDefault,
+        ],
         [labels.autoContext, resolvedConfig.autoContext === true ? m.enabled : m.disabled],
         [labels.ffmpegPath, `${resolvedConfig.ffmpegPath}`],
         [
@@ -750,7 +769,7 @@ export function createProgram(): Command {
   configCmd
     .command("set")
     .description(
-      "Save API Keys, models, OpenAI-compatible endpoints, prompts, glossary, concurrency, language, target language, transcript refinement, speaker labels, scene notes, or FFmpeg path to global config",
+      "Save API Keys, models, OpenAI-compatible endpoints, prompts, glossary, concurrency, language, target language, transcript refinement, speaker labels, glossary keyterms, scene notes, or FFmpeg path to global config",
     )
     .option("-l, --lang <lang>", "UI display language (en, ja)")
     .option(
@@ -827,6 +846,10 @@ export function createProgram(): Command {
       "--diarize <boolean>",
       "Ask OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5 for speaker labels (elevenlabs/scribe-v3 unless a model is set) by default in the main command, batch, chapters, and summarize (true/false)",
     )
+    .option(
+      "--keyterms <boolean>",
+      "Glossary keyterms on OpenRouter in the main command, batch, chapters, and summarize: true also sends them to elevenlabs/scribe models (costs extra), false sends them to no model (when unset: microsoft/mai-transcribe-2.5 only) (true/false)",
+    )
     .option("--max-length <chars>", "Default max characters per subtitle entry (e.g. 60)")
     .option(
       "--auto-context <boolean>",
@@ -866,6 +889,7 @@ export function createProgram(): Command {
         disableUpdateCheck?: string;
         refine?: string;
         diarize?: string;
+        keyterms?: string;
         autoContext?: string;
         maxLength?: string;
         burnPosition?: string;
@@ -896,9 +920,14 @@ export function createProgram(): Command {
 
         const refineVal = parseBooleanSetting(options.refine);
         const diarizeVal = parseBooleanSetting(options.diarize);
+        const keytermsVal = parseBooleanSetting(options.keyterms);
         const autoContextVal = parseBooleanSetting(options.autoContext);
         if (options.autoContext !== undefined && autoContextVal === undefined) {
           console.error(pc.red(`\n✖ ${m.invalidAutoContext(options.autoContext)}\n`));
+          return process.exit(1);
+        }
+        if (options.keyterms !== undefined && keytermsVal === undefined) {
+          console.error(pc.red(`\n✖ ${m.invalidKeyterms(options.keyterms)}\n`));
           return process.exit(1);
         }
         if (options.diarize !== undefined && diarizeVal === undefined) {
@@ -1024,6 +1053,7 @@ export function createProgram(): Command {
           disableUpdateCheckVal === undefined &&
           refineVal === undefined &&
           diarizeVal === undefined &&
+          keytermsVal === undefined &&
           autoContextVal === undefined &&
           maxLengthNum === undefined &&
           burnPositionVal === undefined &&
@@ -1040,6 +1070,7 @@ export function createProgram(): Command {
               ...(normalizedLang ? { lang: normalizedLang } : {}),
               ...(refineVal !== undefined ? { refine: refineVal } : {}),
               ...(diarizeVal !== undefined ? { diarize: diarizeVal } : {}),
+              ...(keytermsVal !== undefined ? { keyterms: keytermsVal } : {}),
               ...(autoContextVal !== undefined ? { autoContext: autoContextVal } : {}),
               ...(targetLangVal !== undefined ? { targetLang: targetLangVal } : {}),
               ...(options.groqKey ? { groqApiKey: options.groqKey.trim() } : {}),

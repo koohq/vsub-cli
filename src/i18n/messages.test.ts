@@ -55,6 +55,43 @@ describe("chapter count warnings", () => {
   });
 });
 
+describe("keyterms messages", () => {
+  it.each([
+    {
+      messages: en,
+      skipped:
+        "Keyterms: sending 100 of 105 glossary terms; 5 skipped (over 50 characters or 5 words, containing < > { } [ ] \\, or past the first 100)",
+      unsupported:
+        'Keyterms are sent only to OpenRouter\'s elevenlabs/scribe models and microsoft/mai-transcribe-2.5; not sent to "other-model".',
+      invalid: 'Invalid value for --keyterms: "maybe". Use true or false.',
+      label: "Glossary Keyterms",
+      defaultValue: "Default (microsoft/mai-transcribe-2.5 only)",
+      summaryLabel: "Keyterms",
+      summaryValue: "12 terms",
+    },
+    {
+      messages: ja,
+      skipped:
+        "keyterms: 用語集の 105 語のうち 100 語を送ります。5 語は送りません（50 文字・5 単語を超える、< > { } [ ] \\ を含む、または 100 語より後）",
+      unsupported:
+        "keyterms は、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 にだけ送ります。「other-model」には送りません。",
+      invalid: '--keyterms の値が正しくありません: "maybe"。true か false を指定してください。',
+      label: "用語集の keyterms",
+      defaultValue: "既定（microsoft/mai-transcribe-2.5 にだけ送る）",
+      summaryLabel: "keyterms",
+      summaryValue: "12 語",
+    },
+  ])("matches the specified keyterms wording", (row) => {
+    expect(row.messages.pipeline.keytermsSkipped(100, 105, 5)).toBe(row.skipped);
+    expect(row.messages.pipeline.keytermsUnsupported("other-model")).toBe(row.unsupported);
+    expect(row.messages.config.invalidKeyterms("maybe")).toBe(row.invalid);
+    expect(row.messages.config.showLabels.keyterms).toBe(row.label);
+    expect(row.messages.config.keytermsDefault).toBe(row.defaultValue);
+    expect(row.messages.summary.keyterms).toBe(row.summaryLabel);
+    expect(row.messages.summary.keytermsValue(12)).toBe(row.summaryValue);
+  });
+});
+
 describe("i18n messages backwards compatibility with Gemini", () => {
   const table = [
     ...[

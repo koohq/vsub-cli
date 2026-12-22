@@ -176,7 +176,12 @@ export async function runBatchPipeline(options: BatchPipelineOptions): Promise<B
   const transcriptionContext = resolveTranscriptionContext(
     resolvedLlmConfig,
     stt,
-    { whisperPrompt: options.whisperPrompt, glossary: options.glossary, diarize: options.diarize },
+    {
+      whisperPrompt: options.whisperPrompt,
+      glossary: options.glossary,
+      diarize: options.diarize,
+      keyterms: options.keyterms,
+    },
     lang,
   );
   const needsTranscription =

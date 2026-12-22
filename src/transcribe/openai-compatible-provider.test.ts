@@ -28,6 +28,7 @@ describe("generic OpenAI-compatible transcription", () => {
       logLabel: "OpenAI-compatible API",
       limits: { maxFileBytes: 24_000_000, segmentSeconds: 300, maxChunkSeconds: 300 },
       promptField: "prompt",
+      keytermsField: "none",
       maxConcurrentRequests: 1,
       requestTimeoutMs: 300_000,
     });
@@ -47,21 +48,26 @@ describe("generic OpenAI-compatible transcription", () => {
     );
   });
   it.each(["", "test-key-1234"])("sends timestamps and hints with optional key %s", async (key) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValue(Response.json({ words: [{ start: 0, end: 1, word: "Hello" }] }));
     await createGenericOpenAICompatibleTranscriber(baseUrl, key, { fetch }).transcribe(audio, {
       model: "test-stt",
       prompt: "Term A",
+      keyterms: ["Term B"],
+      verbose: true,
     });
     const [url, init] = fetch.mock.calls[0] ?? [];
     expect(url).toBe(`${baseUrl}/audio/transcriptions`);
     expect(new Headers(init?.headers).get("Authorization")).toBe(key ? `Bearer ${key}` : null);
     const form = init?.body as FormData;
     expect(form.get("prompt")).toBe("Term A");
+    expect(form.has("keyterms[]")).toBe(false);
     expect(form.get("model")).toBe("test-stt");
     expect(form.get("response_format")).toBe("verbose_json");
     expect(form.getAll("timestamp_granularities[]")).toEqual(["segment", "word"]);
+    expect(error.mock.calls.filter(([line]) => String(line).includes("keyterms"))).toHaveLength(0);
   });
   it("does not suggest an unspecified default for a response without timestamps", async () => {
     const fetch = vi

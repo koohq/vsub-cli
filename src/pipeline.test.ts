@@ -531,6 +531,262 @@ describe("pipeline.ts", () => {
       },
     );
   });
+  describe("keyterms", () => {
+    const glossary = "用語A=訳A,bad<term=訳B";
+    const cleanGlossary = "用語A=訳A,用語B=訳B";
+    const baseStt = { provider: "openrouter", source: "option" } as const;
+
+    it.each([
+      {
+        setting: undefined,
+        model: "microsoft/mai-transcribe-2.5",
+        terms: ["用語A", "用語B"],
+        warns: false,
+      },
+      {
+        setting: undefined,
+        model: "elevenlabs/scribe-v3",
+        terms: undefined,
+        warns: false,
+      },
+      { setting: undefined, model: "other-model", terms: undefined, warns: false },
+      {
+        setting: true,
+        model: "microsoft/mai-transcribe-2.5",
+        terms: ["用語A", "用語B"],
+        warns: false,
+      },
+      {
+        setting: true,
+        model: "elevenlabs/scribe-v3",
+        terms: ["用語A", "用語B"],
+        warns: false,
+      },
+      { setting: true, model: "other-model", terms: undefined, warns: true },
+      {
+        setting: false,
+        model: "microsoft/mai-transcribe-2.5",
+        terms: undefined,
+        warns: false,
+      },
+      { setting: false, model: "elevenlabs/scribe-v3", terms: undefined, warns: false },
+      { setting: false, model: "other-model", terms: undefined, warns: false },
+    ])(
+      "resolves Decision 1 matrix (setting=$setting, model=$model)",
+      ({ setting, model, terms, warns }) => {
+        const result = resolveTranscriptionContext(
+          { glossary: cleanGlossary, keyterms: setting, whisperPrompt: "free text" },
+          { ...baseStt, model },
+        );
+        expect(result.keyterms).toEqual(terms);
+        expect(result.prompt).toBeUndefined();
+        if (warns) expect(result.keytermsWarning).toContain(`"${model}"`);
+        else expect(result.keytermsWarning).toBeUndefined();
+      },
+    );
+
+    it("normalizes model names, treats mai-transcribe-2 as unsupported, and ignores empty glossaries", () => {
+      expect(
+        resolveTranscriptionContext(
+          { glossary: cleanGlossary },
+          { ...baseStt, model: " Microsoft/MAI-Transcribe-2.5 " },
+        ).keyterms,
+      ).toEqual(["用語A", "用語B"]);
+      expect(
+        resolveTranscriptionContext(
+          { glossary: cleanGlossary, keyterms: true },
+          { ...baseStt, model: " ElevenLabs/Scribe-v2 " },
+        ).keyterms,
+      ).toEqual(["用語A", "用語B"]);
+      const mai2 = resolveTranscriptionContext(
+        { glossary: cleanGlossary, keyterms: true },
+        { ...baseStt, model: "microsoft/mai-transcribe-2" },
+      );
+      expect(mai2.keyterms).toBeUndefined();
+      expect(mai2.keytermsWarning).toContain('"microsoft/mai-transcribe-2"');
+      for (const keyterms of [undefined, true, false]) {
+        for (const empty of [undefined, "", "   "]) {
+          const context = resolveTranscriptionContext(
+            { glossary: empty, keyterms },
+            { ...baseStt, model: "other-model" },
+          );
+          expect(context.keyterms).toBeUndefined();
+          expect(context.keytermsWarning).toBeUndefined();
+        }
+      }
+      const defaultSkipped = resolveTranscriptionContext(
+        { glossary },
+        { ...baseStt, model: "microsoft/mai-transcribe-2.5" },
+      );
+      expect(defaultSkipped.keyterms).toEqual(["用語A"]);
+      expect(defaultSkipped.keytermsWarning).toContain("sending 1 of 2");
+    });
+
+    it.each(["groq", "openai-compatible"] as const)(
+      "does not create keyterms or warnings for %s and preserves prompt",
+      (provider) => {
+        const stt = { provider, model: "microsoft/mai-transcribe-2.5", source: "option" } as const;
+        const baseline = resolveTranscriptionContext({ glossary: cleanGlossary }, stt);
+        for (const keyterms of [undefined, true, false]) {
+          const resolved = resolveTranscriptionContext({ glossary: cleanGlossary, keyterms }, stt);
+          expect(resolved.keyterms).toBeUndefined();
+          expect(resolved.keytermsWarning).toBeUndefined();
+          expect(resolved.prompt).toBe(baseline.prompt);
+        }
+      },
+    );
+
+    function setup() {
+      const mediaFile = path.join(tempDir, "keyterms.mp4");
+      fs.writeFileSync(mediaFile, "dummy keyterms media");
+      process.env["VSUB_OPENROUTER_API_KEY"] = "test-key";
+      vi.clearAllMocks();
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const notice = vi.spyOn(ui, "showSpinnerNotice");
+      const keytermsWarnings = () =>
+        notice.mock.calls.filter(
+          (call) =>
+            call[2] === "warn" && /keyterms/i.test(stripVTControlCharacters(String(call[3]))),
+        );
+      return {
+        mediaFile,
+        cacheDir: path.join(tempDir, "keyterms-cache"),
+        sttProvider: "openrouter",
+        glossary,
+        noTranslate: true,
+        stdout: true,
+        notice,
+        error,
+        keytermsWarnings,
+      };
+    }
+
+    it.each(["en", "ja"] as const)(
+      "sends keyterms by default on mai-2.5 in %s, warns once only on transcription, and caches",
+      async (lang) => {
+        const { keytermsWarnings, notice, ...options } = setup();
+        const first = await processMediaPipeline({ ...options, lang, verbose: true });
+        expect(transcribeAudioSegments).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          true,
+          expect.anything(),
+          expect.objectContaining({
+            model: "microsoft/mai-transcribe-2.5",
+            keyterms: ["用語A"],
+          }),
+        );
+        expect(
+          loadMediaCache(options.mediaFile, options.cacheDir)?.transcription?.keyterms,
+        ).toEqual(["用語A"]);
+        expect(first.keytermsCount).toBe(1);
+        expect(keytermsWarnings()).toHaveLength(1);
+        expect(stripVTControlCharacters(String(keytermsWarnings()[0]?.[3]))).toContain(
+          lang === "ja" ? "2 語のうち 1 語" : "sending 1 of 2",
+        );
+        notice.mockClear();
+        const second = await processMediaPipeline({ ...options, lang });
+        expect(second.keytermsCount).toBe(1);
+        expect(keytermsWarnings()).toHaveLength(0);
+        expect(transcribeAudioSegments).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("omits keyterms when all terms are skipped, disabled, or on Groq", async () => {
+      const { notice, keytermsWarnings, ...options } = setup();
+      const allSkipped = await processMediaPipeline({ ...options, glossary: "bad<term=訳A" });
+      expect(allSkipped.keytermsCount).toBeUndefined();
+      expect(vi.mocked(transcribeAudioSegments).mock.lastCall?.[4]).not.toHaveProperty("keyterms");
+      expect(loadMediaCache(options.mediaFile, options.cacheDir)?.transcription).not.toHaveProperty(
+        "keyterms",
+      );
+      expect(keytermsWarnings()).toHaveLength(1);
+
+      notice.mockClear();
+      const disabled = await processMediaPipeline({
+        ...options,
+        keyterms: false,
+        cacheDir: path.join(tempDir, "keyterms-disabled"),
+      });
+      expect(disabled.keytermsCount).toBeUndefined();
+      expect(vi.mocked(transcribeAudioSegments).mock.lastCall?.[4]).not.toHaveProperty("keyterms");
+      expect(keytermsWarnings()).toHaveLength(0);
+
+      notice.mockClear();
+      await processMediaPipeline({
+        ...options,
+        sttProvider: "groq",
+        keyterms: true,
+        cacheDir: path.join(tempDir, "keyterms-groq"),
+      });
+      expect(vi.mocked(transcribeAudioSegments).mock.lastCall?.[4]).not.toHaveProperty("keyterms");
+      expect(keytermsWarnings()).toHaveLength(0);
+    });
+
+    it("warns after diarize warning on unsupported OpenRouter model with keyterms=true", async () => {
+      const { notice, keytermsWarnings, ...options } = setup();
+      await processMediaPipeline({
+        ...options,
+        diarize: true,
+        keyterms: true,
+        sttModel: "other-model",
+      });
+      const warnings = notice.mock.calls
+        .filter((call) => call[2] === "warn")
+        .map((call) => stripVTControlCharacters(String(call[3])));
+      const diarizeIdx = warnings.findIndex((msg) => msg.includes("--diarize"));
+      const keytermsIdx = warnings.findIndex((msg) => msg.includes("Keyterms are sent only"));
+      expect(diarizeIdx).toBeGreaterThanOrEqual(0);
+      expect(keytermsIdx).toBeGreaterThan(diarizeIdx);
+      expect(keytermsWarnings()).toHaveLength(1);
+    });
+
+    it.each([processChaptersPipeline, processSummaryPipeline])(
+      "shares default mai-2.5 keyterms cache, supports scribe opt-in, and warns to stderr on stdout",
+      async (run) => {
+        const { notice, error, keytermsWarnings, ...options } = setup();
+        await processMediaPipeline(options);
+        notice.mockClear();
+        error.mockClear();
+        const textOptions = { ...options, inputFile: options.mediaFile };
+        expect((await run(textOptions)).transcriptionFromCache).toBe(true);
+        expect((await run(textOptions)).fromCache).toBe(true);
+        expect(transcribeAudioSegments).toHaveBeenCalledTimes(1);
+        expect(keytermsWarnings()).toHaveLength(0);
+
+        await run({ ...textOptions, glossary: "用語B=訳B,bad<term=訳C" });
+        expect(transcribeAudioSegments).toHaveBeenLastCalledWith(
+          expect.anything(),
+          expect.anything(),
+          false,
+          undefined,
+          expect.objectContaining({
+            model: "microsoft/mai-transcribe-2.5",
+            keyterms: ["用語B"],
+          }),
+        );
+        expect(keytermsWarnings()).toHaveLength(1);
+        expect(stripVTControlCharacters(error.mock.calls.flat().join("\n"))).toMatch(/keyterms/i);
+
+        await run({
+          ...textOptions,
+          keyterms: true,
+          sttModel: "elevenlabs/scribe-v3",
+          cacheDir: path.join(tempDir, `scribe-${run.name}`),
+        });
+        expect(transcribeAudioSegments).toHaveBeenLastCalledWith(
+          expect.anything(),
+          expect.anything(),
+          false,
+          undefined,
+          expect.objectContaining({ model: "elevenlabs/scribe-v3", keyterms: ["用語A"] }),
+        );
+      },
+    );
+  });
+
   describe("glossary transcription hints", () => {
     const glossary = Array.from({ length: 100 }, (_, i) => `用語${i}=訳語${i}`).join(", ");
     const stt = { provider: "groq", model: "test-whisper", source: "option" } as const;

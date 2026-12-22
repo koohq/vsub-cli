@@ -18,6 +18,8 @@ export const en = {
     cacheHitBadge: " [Cached ⚡]",
     cachedBadge: "Cached ⚡",
     whisperPrompt: "Whisper Hint",
+    keyterms: "Keyterms",
+    keytermsValue: (count: number) => `${count} terms`,
     speakers: "Speakers",
     speakerLabels: (count: number) => `${count} labels`,
     detectedLanguage: "Detected Lang",
@@ -64,6 +66,10 @@ export const en = {
       `Could not write scene notes for ${lang}; translating without them (${reason})`,
     diarizeUnsupported: (model: string) =>
       `Speaker labels (--diarize) are only requested from OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5; not requested for "${model}".`,
+    keytermsSkipped: (sent: number, total: number, skipped: number) =>
+      `Keyterms: sending ${sent} of ${total} glossary terms; ${skipped} skipped (over 50 characters or 5 words, containing < > { } [ ] \\, or past the first 100)`,
+    keytermsUnsupported: (model: string) =>
+      `Keyterms are sent only to OpenRouter's elevenlabs/scribe models and microsoft/mai-transcribe-2.5; not sent to "${model}".`,
     translationSaved: (lang: string, saved: number, total: number) =>
       `ℹ️ Saved ${saved}/${total} chunks of the ${lang} translation. Run the same command again to continue from there.`,
     translationResuming: (lang: string, saved: number, total: number) =>
@@ -434,6 +440,7 @@ export const en = {
       textGeneration: "Text Generation",
       refine: "Refine Transcript",
       diarize: "Speaker Labels",
+      keyterms: "Glossary Keyterms",
       autoContext: "Auto Scene Notes",
       ffmpegPath: "FFmpeg Path",
       whisperPrompt: "Whisper Prompt",
@@ -460,6 +467,7 @@ export const en = {
     notConfigured: "(Not configured)",
     enabled: "Enabled",
     disabled: "Disabled",
+    keytermsDefault: "Default (microsoft/mai-transcribe-2.5 only)",
     chars: (n: number) => `${n} chars`,
     invalidProvider: (provider: string) => `invalid provider "${provider}"`,
     setNothing:
@@ -471,6 +479,8 @@ export const en = {
     invalidRefine: (value: string) => `Invalid value for --refine: "${value}". Use true or false.`,
     invalidDiarize: (value: string) =>
       `Invalid value for --diarize: "${value}". Use true or false.`,
+    invalidKeyterms: (value: string) =>
+      `Invalid value for --keyterms: "${value}". Use true or false.`,
     invalidAutoContext: (value: string) =>
       `Invalid value for --auto-context: "${value}". Use true or false.`,
     setSaved: (path: string) => `✅ Configuration updated and saved: ${path}`,

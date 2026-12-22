@@ -12,6 +12,7 @@ export function createGenericSttProfile(baseUrl: string): OpenAICompatibleSttPro
     baseUrl: normalizeBaseUrl(baseUrl) ?? "",
     limits: { maxFileBytes: 24 * 1000 * 1000, segmentSeconds: 300, maxChunkSeconds: 300 },
     promptField: "prompt",
+    keytermsField: "none",
     maxConcurrentRequests: 1,
     requestTimeoutMs: 300_000,
   };

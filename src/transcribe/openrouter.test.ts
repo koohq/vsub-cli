@@ -6,6 +6,7 @@ import {
   createOpenRouterTranscriber,
   DEFAULT_OPENROUTER_DIARIZE_STT_MODEL,
   DEFAULT_OPENROUTER_STT_MODEL,
+  getOpenRouterKeytermsSupport,
   OPENROUTER_LIMITS,
   OPENROUTER_STT_PROFILE,
   supportsOpenRouterDiarize,
@@ -37,7 +38,55 @@ it.each([
   expect(supportsOpenRouterDiarize(model)).toBe(supported);
 });
 
+it.each([
+  ["microsoft/mai-transcribe-2.5", "included"],
+  [" Microsoft/MAI-Transcribe-2.5 ", "included"],
+  ["elevenlabs/scribe-v2", "extra-cost"],
+  ["elevenlabs/scribe-v3", "extra-cost"],
+  [" ElevenLabs/Scribe-v3 ", "extra-cost"],
+  ["elevenlabs/scribe-v2-medical", "extra-cost"],
+  ["elevenlabs/scribe-v2-2026-01-01", "extra-cost"],
+  ["microsoft/mai-transcribe-2", undefined],
+  ["microsoft/mai-transcribe-2.5-preview", undefined],
+  ["microsoft/mai-transcribe-2.50", undefined],
+  ["openai/whisper-1", undefined],
+  ["", undefined],
+] as const)("classifies keyterms support for OpenRouter model %j: %s", (model, support) => {
+  expect(getOpenRouterKeytermsSupport(model)).toBe(support);
+});
+
 describe("openrouter.ts", () => {
+  it("sends repeated keyterms[] parts with diarize to every chunk and logs once", async () => {
+    const fetch = vi.fn().mockImplementation(async () => jsonResponse(200, { segments: [] }));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const transcriber = createOpenRouterTranscriber("test-key", { fetch });
+    await transcribeAudioSegments([audioPathA, audioPathB], transcriber, true, undefined, {
+      diarize: true,
+      keyterms: ["Antigravity", "vsub"],
+    });
+    for (const [, init] of fetch.mock.calls) {
+      const form = init.body as FormData;
+      expect(form.getAll("keyterms[]")).toEqual(["Antigravity", "vsub"]);
+      expect(form.get("diarize")).toBe("true");
+      expect(form.has("prompt")).toBe(false);
+    }
+    expect(
+      error.mock.calls.filter(([line]) =>
+        String(line).includes("[OpenRouter API] Sending 2 keyterms."),
+      ),
+    ).toHaveLength(1);
+    fetch.mockClear();
+    error.mockClear();
+    for (const keyterms of [[], undefined]) {
+      await transcriber.transcribe(audioPathA, { keyterms, verbose: true });
+      const call = fetch.mock.calls.at(-1);
+      expect(call).toBeDefined();
+      const form = (call as [string, RequestInit])[1].body as FormData;
+      expect(form.has("keyterms[]")).toBe(false);
+    }
+    expect(error.mock.calls.filter(([line]) => String(line).includes("keyterms"))).toHaveLength(0);
+  });
+
   it.each([false, true])("requests and reads speakers only when enabled (%s)", async (diarize) => {
     const raw = [
       { speaker_label: " custom ", speaker: 3 },
@@ -109,6 +158,7 @@ describe("openrouter.ts", () => {
         defaultModel: "microsoft/mai-transcribe-2.5",
         limits: OPENROUTER_LIMITS,
         promptField: "none",
+        keytermsField: "keyterms[]",
         maxConcurrentRequests: 1,
         requestTimeoutMs: 120_000,
       });

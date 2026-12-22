@@ -205,6 +205,38 @@ export function formatGlossaryPrompt(glossary: FlatGlossary): string {
 // than UTF-8 bytes, so this byte limit keeps generated hints within that budget.
 const WHISPER_HINT_MAX_BYTES = 224;
 
+function glossarySourceTerms(
+  glossary: FlatGlossary | string,
+  lang?: SupportedLanguage | string,
+): string[] {
+  return Object.keys(
+    typeof glossary === "string" ? parseGlossary(glossary, undefined, lang) : glossary,
+  );
+}
+
+/**
+ * Extracts unique source terms within keyterm limits, preserving glossary order.
+ */
+export function extractKeyterms(
+  glossary: FlatGlossary | string,
+  lang?: SupportedLanguage | string,
+): { terms: string[]; total: number; skipped: number } {
+  const unique = [
+    ...new Set(
+      glossarySourceTerms(glossary, lang)
+        .map((term) => term.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const terms = unique
+    .filter(
+      (term) =>
+        Array.from(term).length <= 50 && term.split(/\s+/).length <= 5 && !/[<>{}[\]\\]/.test(term),
+    )
+    .slice(0, 100);
+  return { terms, total: unique.length, skipped: unique.length - terms.length };
+}
+
 /**
  * Extracts comma-separated source terms from a glossary or raw input for Whisper prompt hint.
  */
@@ -212,10 +244,9 @@ export function extractWhisperPromptHints(
   glossary: FlatGlossary | string,
   lang?: SupportedLanguage | string,
 ): string {
-  const parsed = typeof glossary === "string" ? parseGlossary(glossary, undefined, lang) : glossary;
   const terms: string[] = [];
   let bytes = 0;
-  for (const term of Object.keys(parsed)) {
+  for (const term of glossarySourceTerms(glossary, lang)) {
     const nextBytes = bytes + (terms.length > 0 ? 2 : 0) + Buffer.byteLength(term, "utf8");
     if (nextBytes > WHISPER_HINT_MAX_BYTES) break;
     terms.push(term);

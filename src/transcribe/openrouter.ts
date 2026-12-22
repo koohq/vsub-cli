@@ -22,6 +22,7 @@ export const OPENROUTER_STT_PROFILE: OpenAICompatibleSttProfile = {
   defaultModel: DEFAULT_OPENROUTER_STT_MODEL,
   limits: OPENROUTER_LIMITS,
   promptField: "none",
+  keytermsField: "keyterms[]",
   maxConcurrentRequests: 1,
   requestTimeoutMs: 120_000,
 };
@@ -34,6 +35,18 @@ export function supportsOpenRouterDiarize(model: string): boolean {
     normalizedModel.startsWith("elevenlabs/scribe") ||
     normalizedModel === "microsoft/mai-transcribe-2.5"
   );
+}
+
+export type OpenRouterKeytermsSupport = "included" | "extra-cost";
+
+// Verified on 2026-12-21 that OpenRouter accepts multipart keyterms[] for these models:
+// microsoft/mai-transcribe-2.5 has no extra cost, while elevenlabs/scribe models cost about 25% more.
+// Keep other models excluded because unverified models may fail with HTTP 400.
+export function getOpenRouterKeytermsSupport(model: string): OpenRouterKeytermsSupport | undefined {
+  const normalizedModel = model.trim().toLowerCase();
+  if (normalizedModel === "microsoft/mai-transcribe-2.5") return "included";
+  if (normalizedModel.startsWith("elevenlabs/scribe")) return "extra-cost";
+  return undefined;
 }
 
 export function createOpenRouterTranscriber(

@@ -13,6 +13,7 @@ import type { WordChunk } from "./transcribe/words.js";
 
 export interface CachedTranscription {
   diarize?: true | undefined;
+  keyterms?: string[] | undefined;
   detectedLanguage?: string | undefined;
   provider?: SttProvider | undefined;
   entries: SrtEntry[];
@@ -89,6 +90,7 @@ export interface CachedSceneNotes extends Omit<CachedChapters, "chapters"> {
 
 export interface TranscriptionCacheContext {
   diarize?: boolean | undefined;
+  keyterms?: string[] | undefined;
   provider?: SttProvider | undefined;
   prompt?: string | undefined;
   model?: string | undefined;
@@ -122,6 +124,14 @@ export function isTranscriptionCacheValid(
 ): boolean {
   if (!cached) return false;
   if (Boolean(cached.diarize) !== Boolean(context.diarize)) return false;
+  const cachedTerms = cached.keyterms ?? [];
+  const currentTerms = context.keyterms ?? [];
+  if (
+    cachedTerms.length !== currentTerms.length ||
+    cachedTerms.some((term, i) => term !== currentTerms[i])
+  ) {
+    return false;
+  }
   if (normalizeCacheString(cached.prompt) !== normalizeCacheString(context.prompt)) {
     return false;
   }
@@ -162,6 +172,7 @@ export function createCachedTranscription(
     entries,
     ...(wordChunks ? { wordChunks } : {}),
     ...(context.diarize ? { diarize: true } : {}),
+    ...(context.keyterms?.length ? { keyterms: [...context.keyterms] } : {}),
     createdAt: Date.now(),
   };
 }

@@ -45,6 +45,45 @@ import { DEFAULT_CONTEXT_WINDOW_SIZE } from "./text/tasks.js";
 import { DEFAULT_OPENROUTER_STT_MODEL } from "./transcribe/openrouter.js";
 
 describe("cache module", () => {
+  it("binds transcription caches to ordered keyterms and preserves the legacy shape", () => {
+    const context: TranscriptionCacheContext = {
+      provider: "openrouter",
+      model: DEFAULT_OPENROUTER_STT_MODEL,
+      keyterms: ["用語A", "用語B"],
+    };
+    const cached = createCachedTranscription(context, []);
+    expect(cached.keyterms).toEqual(context.keyterms);
+    expect(isTranscriptionCacheValid(cached, context)).toBe(true);
+    for (const keyterms of [undefined, [], ["用語B", "用語A"], ["用語C"]]) {
+      expect(isTranscriptionCacheValid(cached, { ...context, keyterms })).toBe(false);
+    }
+    const legacy = createCachedTranscription(
+      { provider: "openrouter", model: DEFAULT_OPENROUTER_STT_MODEL },
+      [],
+    );
+    expect(legacy).not.toHaveProperty("keyterms");
+    expect(
+      createCachedTranscription(
+        { provider: "openrouter", model: DEFAULT_OPENROUTER_STT_MODEL, keyterms: [] },
+        [],
+      ),
+    ).not.toHaveProperty("keyterms");
+    expect(
+      isTranscriptionCacheValid(legacy, {
+        provider: "openrouter",
+        model: DEFAULT_OPENROUTER_STT_MODEL,
+        keyterms: [],
+      }),
+    ).toBe(true);
+    expect(
+      isTranscriptionCacheValid(legacy, {
+        provider: "openrouter",
+        model: DEFAULT_OPENROUTER_STT_MODEL,
+        keyterms: ["用語A"],
+      }),
+    ).toBe(false);
+  });
+
   it.each(["gemini", "openrouter", "openai-compatible"] as const)(
     "keys all text caches by non-low effort for %s",
     (provider) => {

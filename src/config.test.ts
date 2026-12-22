@@ -9,6 +9,7 @@ import {
   parsePositiveInteger,
   resolveAutoContext,
   resolveDiarize,
+  resolveKeyterms,
   resolveRefine,
   resolveReflowLimits,
   validateApiKeys,
@@ -85,6 +86,41 @@ describe("config.ts", () => {
     expect(getConfig().diarize).toBe(expected);
     delete process.env["VSUB_DIARIZE"];
   });
+  describe("keyterms settings", () => {
+    it.each([
+      { saved: undefined, env: undefined, expected: undefined },
+      { saved: true, env: undefined, expected: true },
+      { saved: false, env: undefined, expected: false },
+      { saved: true, env: "false", expected: false },
+      { saved: false, env: "true", expected: true },
+      { saved: false, env: "1", expected: true },
+      { saved: true, env: "0", expected: false },
+      { saved: true, env: "maybe", expected: true },
+      { saved: "true", env: undefined, expected: undefined },
+    ])("resolves saved $saved and env $env", ({ saved, env, expected }) => {
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ keyterms: saved }));
+      vi.stubEnv("VSUB_KEYTERMS", env === undefined ? undefined : String(env));
+      try {
+        expect(getConfig().keyterms).toBe(expected);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each([
+      [true, false, true],
+      [false, true, false],
+      [true, undefined, true],
+      [false, undefined, false],
+      [undefined, true, true],
+      [undefined, false, false],
+      [undefined, undefined, undefined],
+    ])("resolves CLI %s and config %s as %s", (cli, config, expected) => {
+      expect(resolveKeyterms(cli, config)).toBe(expected);
+    });
+  });
+
   describe("refine settings", () => {
     it.each([
       { value: "true", expected: true },
@@ -198,6 +234,7 @@ describe("config.ts", () => {
     delete process.env["GLOSSARY"];
     delete process.env["VSUB_CONCURRENCY"];
     delete process.env["VSUB_REFINE"];
+    delete process.env["VSUB_KEYTERMS"];
     delete process.env["VSUB_BURN_POSITION"];
     delete process.env["VSUB_BURN_FONT_SIZE"];
   });

@@ -195,6 +195,69 @@ describe("batch.ts", () => {
         expect(process).not.toHaveBeenCalled();
       });
 
+      it.each([
+        {
+          keyterms: undefined,
+          model: "microsoft/mai-transcribe-2.5",
+          cached: true,
+          requireOpenRouter: false,
+        },
+        {
+          keyterms: undefined,
+          model: "microsoft/mai-transcribe-2.5",
+          cached: false,
+          requireOpenRouter: true,
+        },
+        { keyterms: true, model: "elevenlabs/scribe-v3", cached: true, requireOpenRouter: false },
+        { keyterms: true, model: "elevenlabs/scribe-v3", cached: false, requireOpenRouter: true },
+        {
+          keyterms: false,
+          model: "microsoft/mai-transcribe-2.5",
+          cached: true,
+          requireOpenRouter: false,
+        },
+        {
+          keyterms: false,
+          model: "microsoft/mai-transcribe-2.5",
+          cached: false,
+          requireOpenRouter: true,
+        },
+      ])(
+        "uses keyterms caches in preflight and forwards keyterms=$keyterms ($model, matching: $cached)",
+        async ({ keyterms, model, cached, requireOpenRouter }) => {
+          const { file, config, ensure, process } = setup();
+          vi.spyOn(configModule, "getConfig").mockReturnValue({
+            ...config,
+            sttProvider: "openrouter",
+            openrouterApiKey: "test-key",
+            openrouterSttModel: model,
+            glossary: "用語A=訳A",
+          });
+          const expectsTerms = keyterms !== false;
+          const context: TranscriptionCacheContext = {
+            provider: "openrouter",
+            model,
+            ...(expectsTerms === cached ? { keyterms: ["用語A"] } : {}),
+          };
+          saveTranscriptionCache(
+            file,
+            createCachedTranscription(context, []),
+            path.join(tempDir, "cache"),
+          );
+          await runBatchPipeline({
+            targets: [file],
+            noTranslate: true,
+            keyterms,
+            cacheDir: path.join(tempDir, "cache"),
+          });
+          expect(ensure).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ requireOpenRouter }),
+          );
+          expect(process).toHaveBeenCalledWith(expect.objectContaining({ keyterms }));
+        },
+      );
+
       it("skips unused LLM validation and never requests keys", async () => {
         const { file, config, ensure, process } = setup();
         config.openaiCompatibleLlmBaseUrl = "";

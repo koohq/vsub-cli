@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   computeGlossaryHash,
+  extractKeyterms,
   extractWhisperPromptHints,
   formatGlossaryPrompt,
   parseGlossary,
@@ -20,6 +21,57 @@ describe("glossary.ts", () => {
 
   afterEach(() => {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  describe("extractKeyterms", () => {
+    it("reads JSON files using the same source keys as recognition hints", () => {
+      const file = path.join(tempDir, "keyterms.json");
+      fs.writeFileSync(file, JSON.stringify({ 用語A: "訳A", 用語B: "訳B" }));
+      expect(extractKeyterms(file, "ja")).toEqual({
+        terms: ["用語A", "用語B"],
+        total: 2,
+        skipped: 0,
+      });
+    });
+
+    it("uses trimmed unique source terms from JSON and inline glossaries in order", () => {
+      expect(extractKeyterms('{" 用語A ":"訳A","用語A":"訳B"," ":"空","用語B":"訳C"}')).toEqual({
+        terms: ["用語A", "用語B"],
+        total: 2,
+        skipped: 0,
+      });
+      expect(extractKeyterms("Antigravity=アンチグラビティ, vsub=ブイサブ").terms).toEqual([
+        "Antigravity",
+        "vsub",
+      ]);
+      expect(extractKeyterms("")).toEqual({ terms: [], total: 0, skipped: 0 });
+    });
+
+    it("enforces code point, word, forbidden character, and 100-term limits", () => {
+      const valid = ["😀".repeat(50), "one two three four five", "日本語の用語A"];
+      const invalid = [
+        "😀".repeat(51),
+        "one two three four five six",
+        ...Array.from("<>{}[]\\", (ch) => `bad${ch}term`),
+      ];
+      const rest = Array.from({ length: 101 }, (_, i) => `term${i}`);
+      const glossary = Object.fromEntries(
+        [...valid, ...invalid, ...rest].map((term) => [term, "訳"]),
+      );
+      expect(extractKeyterms(JSON.stringify(glossary))).toEqual({
+        terms: [...valid, ...rest].slice(0, 100),
+        total: 113,
+        skipped: 13,
+      });
+    });
+
+    it("returns empty terms and counts all skipped when every term is invalid", () => {
+      expect(extractKeyterms("bad<term=訳A, bad>term=訳B")).toEqual({
+        terms: [],
+        total: 2,
+        skipped: 2,
+      });
+    });
   });
 
   describe("parseInlineGlossary", () => {

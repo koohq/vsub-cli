@@ -26,6 +26,11 @@ export interface OpenAICompatibleSttProfile {
    * "prompt": as the multipart `prompt` field. "none": the API has no such field; the hint is not sent.
    */
   promptField: "prompt" | "none";
+  /**
+   * How glossary keyterms are sent.
+   * "keyterms[]": repeated multipart `keyterms[]` fields. "none": omitted silently.
+   */
+  keytermsField?: "keyterms[]" | "none" | undefined;
   /** Chunks sent at the same time. transcribeAudioSegments sends one at a time, so only 1 is supported. */
   maxConcurrentRequests: 1;
   /** Client-side timeout of one request, in milliseconds. */
@@ -85,12 +90,18 @@ export function createOpenAICompatibleTranscriber(
 ): Transcriber {
   let hasWarnedPrompt = false;
   let hasLoggedDiarize = false;
+  let hasLoggedKeyterms = false;
 
   return {
     logLabel: profile.logLabel,
     limits: profile.limits,
     async transcribe(audioPath, options) {
       const model = options?.model || profile.defaultModel || "";
+      const keyterms = profile.keytermsField === "keyterms[]" ? options?.keyterms : undefined;
+      if (keyterms?.length && options?.verbose && !hasLoggedKeyterms) {
+        hasLoggedKeyterms = true;
+        console.error(`[${profile.logLabel}] Sending ${keyterms.length} keyterms.`);
+      }
       if (options?.diarize && options.verbose && !hasLoggedDiarize) {
         hasLoggedDiarize = true;
         console.error(`[${profile.logLabel}] Requesting speaker labels (diarize).`);
@@ -126,6 +137,9 @@ export function createOpenAICompatibleTranscriber(
         formData.append("timestamp_granularities[]", "segment");
         formData.append("timestamp_granularities[]", "word");
         if (options?.diarize) formData.append("diarize", "true");
+        for (const term of keyterms ?? []) {
+          formData.append("keyterms[]", term);
+        }
         if (profile.promptField === "prompt" && options?.prompt) {
           formData.append("prompt", options.prompt);
         }

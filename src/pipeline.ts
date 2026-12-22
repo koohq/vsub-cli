@@ -22,6 +22,7 @@ import {
   getConfig,
   resolveAutoContext,
   resolveDiarize,
+  resolveKeyterms,
   resolveRefine,
   resolveReflowLimits,
 } from "./config.js";
@@ -50,7 +51,12 @@ import {
   type SummaryFormat,
   type SummaryResult,
 } from "./formatter.js";
-import { computeGlossaryHash, extractWhisperPromptHints, parseGlossary } from "./glossary.js";
+import {
+  computeGlossaryHash,
+  extractKeyterms,
+  extractWhisperPromptHints,
+  parseGlossary,
+} from "./glossary.js";
 import { getI18n, type I18nMessages, type SupportedLanguage } from "./i18n/index.js";
 import { getLanguageDisplayName, parseTargetLanguages, resolveTargetLang } from "./languages.js";
 import { findCachedRefinement, refineSourceEntries } from "./refine.js";
@@ -66,7 +72,10 @@ import {
 import { LLM_PROVIDER_LABELS, type LlmProvider } from "./text/providers.js";
 import { createTextModel, formatTextModelVerboseLine, resolveLlmSettings } from "./text/select.js";
 import { generateChapters, generateSummary } from "./text/tasks.js";
-import { supportsOpenRouterDiarize } from "./transcribe/openrouter.js";
+import {
+  getOpenRouterKeytermsSupport,
+  supportsOpenRouterDiarize,
+} from "./transcribe/openrouter.js";
 import {
   assertSttSettingsReady,
   createTranscriber,
@@ -221,6 +230,7 @@ export function findOutputPathConflict(
 export interface ProcessMediaOptions {
   autoContext?: boolean | undefined;
   diarize?: boolean | undefined;
+  keyterms?: boolean | undefined;
   mediaFile: string;
   targetLang?: string | undefined;
   format?: string | undefined;
@@ -269,6 +279,7 @@ export interface ProcessMediaOptions {
 
 export interface ProcessMediaResult {
   speakersCount?: number | undefined;
+  keytermsCount?: number | undefined;
   mediaFile: string;
   mediaType: "video" | "audio";
   durationMs: number;
@@ -310,18 +321,25 @@ export interface ProcessMediaResult {
  * Resolves transcription cache context according to CLI options, raw config, and glossary hints.
  */
 export function resolveTranscriptionContext(
-  rawConfig: Pick<AppConfig, "whisperPrompt" | "glossary" | "diarize">,
+  rawConfig: Pick<AppConfig, "whisperPrompt" | "glossary" | "diarize" | "keyterms">,
   stt: SttSettings,
   overrides?: {
     diarize?: boolean | undefined;
+    keyterms?: boolean | undefined;
     whisperPrompt?: string | undefined;
     glossary?: string | undefined;
   },
   lang?: SupportedLanguage | string,
-): TranscriptionCacheContext & { diarizeWarning?: string | undefined } {
+): TranscriptionCacheContext & {
+  diarizeWarning?: string | undefined;
+  keytermsWarning?: string | undefined;
+} {
   let whisperPrompt: string | undefined;
   let diarize = false;
   let diarizeWarning: string | undefined;
+  let keyterms: string[] | undefined;
+  let keytermsWarning: string | undefined;
+  const glossaryInput = overrides?.glossary?.trim() || rawConfig.glossary;
   if (stt.provider === "openrouter" && resolveDiarize(overrides?.diarize, rawConfig.diarize)) {
     if (supportsOpenRouterDiarize(stt.model)) {
       diarize = true;
@@ -329,8 +347,30 @@ export function resolveTranscriptionContext(
       diarizeWarning = getI18n(lang).pipeline.diarizeUnsupported(stt.model);
     }
   }
+  if (stt.provider === "openrouter" && glossaryInput) {
+    const keytermsSetting = resolveKeyterms(overrides?.keyterms, rawConfig.keyterms);
+    const support = getOpenRouterKeytermsSupport(stt.model);
+    const shouldSendKeyterms =
+      (support === "included" && keytermsSetting !== false) ||
+      (support === "extra-cost" && keytermsSetting === true);
+    if (shouldSendKeyterms) {
+      const extracted = extractKeyterms(glossaryInput, lang);
+      if (extracted.terms.length > 0) keyterms = extracted.terms;
+      if (extracted.skipped > 0) {
+        keytermsWarning = getI18n(lang).pipeline.keytermsSkipped(
+          extracted.terms.length,
+          extracted.total,
+          extracted.skipped,
+        );
+      }
+    } else if (support === undefined && keytermsSetting === true) {
+      const extracted = extractKeyterms(glossaryInput, lang);
+      if (extracted.total > 0) {
+        keytermsWarning = getI18n(lang).pipeline.keytermsUnsupported(stt.model);
+      }
+    }
+  }
   if (stt.provider !== "openrouter") {
-    const glossaryInput = overrides?.glossary?.trim() || rawConfig.glossary;
     whisperPrompt = overrides?.whisperPrompt?.trim() || rawConfig.whisperPrompt;
     if (!whisperPrompt && glossaryInput) {
       whisperPrompt = extractWhisperPromptHints(glossaryInput, lang);
@@ -343,6 +383,8 @@ export function resolveTranscriptionContext(
     prompt: whisperPrompt,
     ...(diarize ? { diarize: true } : {}),
     ...(diarizeWarning ? { diarizeWarning } : {}),
+    ...(keyterms ? { keyterms } : {}),
+    ...(keytermsWarning ? { keytermsWarning } : {}),
   };
 }
 
@@ -547,7 +589,12 @@ export async function processMediaPipeline(
   const transcriptionContext = resolveTranscriptionContext(
     rawConfig,
     stt,
-    { whisperPrompt: options.whisperPrompt, glossary: glossaryInput, diarize: options.diarize },
+    {
+      whisperPrompt: options.whisperPrompt,
+      glossary: glossaryInput,
+      diarize: options.diarize,
+      keyterms: options.keyterms,
+    },
     lang,
   );
 
@@ -642,6 +689,14 @@ export async function processMediaPipeline(
           `${prefix}${transcriptionContext.diarizeWarning}`,
         );
       }
+      if (transcriptionContext.keytermsWarning) {
+        showSpinnerNotice(
+          spinner,
+          verbose,
+          "warn",
+          `${prefix}${transcriptionContext.keytermsWarning}`,
+        );
+      }
       const providerLabel = STT_PROVIDER_LABELS[stt.provider];
       const initialText = `${prefix}${m.step2Transcribing(
         providerLabel,
@@ -665,6 +720,7 @@ export async function processMediaPipeline(
         {
           model: stt.model,
           ...(transcriptionContext.diarize ? { diarize: true } : {}),
+          ...(transcriptionContext.keyterms ? { keyterms: transcriptionContext.keyterms } : {}),
           ...(transcriptionContext.prompt ? { prompt: transcriptionContext.prompt } : {}),
           ...(extractResult.durations ? { durations: extractResult.durations } : {}),
         },
@@ -1048,6 +1104,9 @@ export async function processMediaPipeline(
       stdoutContent,
       skippedTranslation: skippedLanguages.length === targetLanguages.length,
       whisperPrompt: transcriptionContext.prompt,
+      ...(transcriptionContext.keyterms?.length
+        ? { keytermsCount: transcriptionContext.keyterms.length }
+        : {}),
       ...(srtEntries.some((entry) => entry.speaker)
         ? {
             speakersCount: new Set(
@@ -1094,6 +1153,7 @@ export async function processMediaPipeline(
 
 export interface ResolveTranscriptOptions {
   diarize?: boolean | undefined;
+  keyterms?: boolean | undefined;
   stdout?: boolean | undefined;
   filePath: string;
   sttProvider?: string | undefined;
@@ -1155,7 +1215,12 @@ export async function resolveTranscriptEntries(
   const transcriptionContext = resolveTranscriptionContext(
     resolvedConfig,
     stt,
-    { whisperPrompt: options.whisperPrompt, glossary: options.glossary, diarize: options.diarize },
+    {
+      whisperPrompt: options.whisperPrompt,
+      glossary: options.glossary,
+      diarize: options.diarize,
+      keyterms: options.keyterms,
+    },
     lang,
   );
 
@@ -1203,6 +1268,14 @@ export async function resolveTranscriptEntries(
         `${options.prefix ?? ""}${transcriptionContext.diarizeWarning}`,
       );
     }
+    if (transcriptionContext.keytermsWarning) {
+      showSpinnerNotice(
+        options.spinner ?? createSpinner("", { isSilent: verbose }),
+        verbose || Boolean(options.stdout),
+        "warn",
+        `${options.prefix ?? ""}${transcriptionContext.keytermsWarning}`,
+      );
+    }
     const transcriptResult = await transcribeAudioSegments(
       audioPaths,
       transcriber,
@@ -1211,6 +1284,7 @@ export async function resolveTranscriptEntries(
       {
         model: stt.model,
         ...(transcriptionContext.diarize ? { diarize: true } : {}),
+        ...(transcriptionContext.keyterms ? { keyterms: transcriptionContext.keyterms } : {}),
         ...(transcriptionContext.prompt ? { prompt: transcriptionContext.prompt } : {}),
         ...(extractResult.durations ? { durations: extractResult.durations } : {}),
       },
@@ -1245,6 +1319,7 @@ export async function resolveTranscriptEntries(
 interface TextTaskOptions {
   refine?: boolean | undefined;
   diarize?: boolean | undefined;
+  keyterms?: boolean | undefined;
   inputFile: string;
   targetLang?: string | undefined;
   output?: string | undefined;
@@ -1338,7 +1413,12 @@ async function prepareTextTask<Format extends string>(
   const transcriptionContext = resolveTranscriptionContext(
     resolvedConfig,
     stt,
-    { whisperPrompt: options.whisperPrompt, glossary: options.glossary, diarize: options.diarize },
+    {
+      whisperPrompt: options.whisperPrompt,
+      glossary: options.glossary,
+      diarize: options.diarize,
+      keyterms: options.keyterms,
+    },
     lang,
   );
 
@@ -1471,6 +1551,7 @@ async function resolveTextTaskTranscript(
     groqModel: options.groqModel,
     whisperPrompt: options.whisperPrompt,
     diarize: options.diarize,
+    keyterms: options.keyterms,
     glossary: options.glossary,
     noCache: options.noCache,
     fresh: options.fresh,
