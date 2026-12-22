@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.14.0](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.13.1...vsub-cli-v1.14.0) (2026-12-22)
+
+
+### Features
+
+* send glossary terms to OpenRouter transcription as keyterms ([8f6e0d7](https://github.com/koohq/vsub-cli/commit/8f6e0d75f4117c68a6ebf4d0af72b2a0684a58a5))
+* use ElevenLabs Scribe v3 as the default speaker-label model ([079c2f6](https://github.com/koohq/vsub-cli/commit/079c2f6c0eb888ef9d2d0ae3836bcb5650618503))
+
+
+### Bug Fixes
+
+* align the Japanese CLI wording with the README ([7b08227](https://github.com/koohq/vsub-cli/commit/7b08227addeac41eb5a8d4bb08a7dafec7996460))
+
 ## [1.13.1](https://github.com/koohq/vsub-cli/compare/vsub-cli-v1.13.0...vsub-cli-v1.13.1) (2026-12-18)
 
 
