@@ -30,7 +30,7 @@ describe("refinement fallback warnings", () => {
     {
       messages: ja,
       expected:
-        "⚠️ [2/4] 1/3 チャンクはモデルの答えが元の行と対応しなかったため、元の文字をそのまま使いました",
+        "⚠️ [2/4] 1/3 チャンクはモデルの出力が元の行と対応しなかったため、元のテキストをそのまま使いました",
     },
   ])("describes unmatched input lines", ({ messages, expected }) => {
     expect(messages.pipeline.step2RefineFallbackWarn(1, 3)).toBe(expected);
@@ -47,7 +47,7 @@ describe("chapter count warnings", () => {
     {
       messages: ja,
       expected:
-        "チャプターが 2 件しかありません。YouTube で章として表示されるのは、10 秒以上の章が 3 件以上あるときだけです。",
+        "チャプターが 2 件しかありません。YouTube でチャプターとして表示されるのは、10 秒以上のチャプターが 3 件以上あるときだけです。",
     },
   ])("localizes the count without the warning symbol", ({ messages, expected }) => {
     expect(messages.chapters.tooFewChapters(2)).toBe(expected);
@@ -239,7 +239,7 @@ describe("OpenAI-compatible setup messages", () => {
     },
     {
       m: ja,
-      heading: "OpenAI 互換の文章の生成が設定されていません:",
+      heading: "OpenAI 互換のテキスト生成が設定されていません:",
       url: "URL: VSUB_OPENAI_COMPATIBLE_LLM_BASE_URL を設定するか、vsub config set --openai-compatible-llm-base-url <url> を実行してください（例: http://localhost:11434/v1）",
       model:
         "モデル: --llm-model を付けるか、VSUB_OPENAI_COMPATIBLE_LLM_MODEL を設定するか、vsub config set --openai-compatible-llm-model <model> を実行してください",

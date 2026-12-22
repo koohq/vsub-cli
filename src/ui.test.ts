@@ -161,7 +161,7 @@ describe("ui module", () => {
         chapter: "Chapters",
         count: "2 chapter(s)",
       },
-      { lang: "ja", subtitle: "字幕行数", lines: "1 行", chapter: "章数", count: "2 件" },
+      { lang: "ja", subtitle: "字幕行数", lines: "1 行", chapter: "チャプター数", count: "2 件" },
     ] as const)(
       "shows the supplied subtitle and chapter counts in $lang",
       ({ lang, subtitle, lines, chapter, count }) => {

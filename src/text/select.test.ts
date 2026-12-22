@@ -33,7 +33,7 @@ describe("select.ts", () => {
         `Unsupported reasoning effort: "${value}". Supported: minimal, low, medium, high`,
       );
       expect(() => parseLlmReasoningEffort(` ${value} `, "ja")).toThrow(
-        `サポートされていない推論の量です: "${value}". 利用可能な値: minimal, low, medium, high`,
+        `サポートされていない推論レベルです: "${value}". 利用可能な値: minimal, low, medium, high`,
       );
     },
   );
@@ -316,7 +316,7 @@ describe("select.ts", () => {
 
     it("should throw localized error on unsupported provider (ja)", () => {
       expect(() => parseLlmProvider("anthropic", "ja")).toThrow(
-        'サポートされていない文章生成提供元です: "anthropic". 利用可能な提供元: gemini, openrouter',
+        'サポートされていないテキスト生成プロバイダーです: "anthropic". 利用可能なプロバイダー: gemini, openrouter',
       );
     });
   });
@@ -581,8 +581,8 @@ describe("select.ts", () => {
 });
 
 it.each([
-  ["gemini", "Gemini で文章を生成するには、Gemini の API キーが必要です。"],
-  ["openrouter", "OpenRouter で文章を生成するには、OpenRouter の API キーが必要です。"],
+  ["gemini", "Gemini でテキストを生成するには、Gemini の API キーが必要です。"],
+  ["openrouter", "OpenRouter でテキストを生成するには、OpenRouter の API キーが必要です。"],
 ] as const)("localizes missing %s text keys", (provider, message) => {
   expect(() =>
     createTextModel({}, { provider, source: "auto", model: "test-model" }, { lang: "ja" }),

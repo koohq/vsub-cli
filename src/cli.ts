@@ -415,7 +415,7 @@ function addMediaOptions(command: Command): Command {
     )
     .option(
       "--bilingual-order <order>",
-      "Order of bilingual subtitles: original-first (default) or target-first",
+      "Order of bilingual subtitles: original-first or target-first",
       "original-first",
     )
     .option(
@@ -1242,7 +1242,7 @@ export function createProgram(): Command {
     )
     .option(
       "--bilingual-order <order>",
-      "Order of bilingual subtitles: original-first (default) or target-first",
+      "Order of bilingual subtitles: original-first or target-first",
       "original-first",
     );
 

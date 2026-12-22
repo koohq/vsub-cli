@@ -38,7 +38,7 @@ export const ja: typeof en = {
     prompt: "翻訳指示",
     subtitleLines: "字幕行数",
     linesValue: (count: number) => `${count} 行`,
-    chapters: "章数",
+    chapters: "チャプター数",
     chaptersValue: (count: number) => `${count} 件`,
     backupsHeader: "バックアップ:",
     outputFilesHeader: "出力ファイル:",
@@ -67,7 +67,7 @@ export const ja: typeof en = {
     sceneNotesFailed: (lang: string, reason: string) =>
       `${lang} の場面メモを作れませんでした。メモなしで翻訳します（${reason}）`,
     diarizeUnsupported: (model: string) =>
-      `話者の判別（--diarize）は、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 にだけ頼みます。「${model}」には頼みません。`,
+      `話者の判別（--diarize）に対応しているのは、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 だけです。「${model}」では話者の判別を行いません。`,
     keytermsSkipped: (sent: number, total: number, skipped: number) =>
       `keyterms: 用語集の ${total} 語のうち ${sent} 語を送ります。${skipped} 語は送りません（50 文字・5 単語を超える、< > { } [ ] \\ を含む、または 100 語より後）`,
     keytermsUnsupported: (model: string) =>
@@ -91,14 +91,14 @@ export const ja: typeof en = {
     invalidTargetLang: (token: string) =>
       `無効なターゲット言語コードです: "${token}". 有効な形式の例: "ja", "en", "zh", "zh-CN", "pt-BR"`,
     invalidSttProvider: (provider: string) =>
-      `サポートされていない文字起こし提供元です: "${provider}". 利用可能な提供元: openrouter, groq, openai-compatible`,
+      `サポートされていない文字起こしプロバイダーです: "${provider}". 利用可能なプロバイダー: openrouter, groq, openai-compatible`,
     invalidLlmProvider: (provider: string) =>
-      `サポートされていない文章生成提供元です: "${provider}". 利用可能な提供元: gemini, openrouter, openai-compatible`,
+      `サポートされていないテキスト生成プロバイダーです: "${provider}". 利用可能なプロバイダー: gemini, openrouter, openai-compatible`,
     invalidLlmReasoningEffort: (value: string) =>
-      `サポートされていない推論の量です: "${value}". 利用可能な値: minimal, low, medium, high`,
-    geminiTextKeyRequired: "Gemini で文章を生成するには、Gemini の API キーが必要です。",
+      `サポートされていない推論レベルです: "${value}". 利用可能な値: minimal, low, medium, high`,
+    geminiTextKeyRequired: "Gemini でテキストを生成するには、Gemini の API キーが必要です。",
     openrouterTextKeyRequired:
-      "OpenRouter で文章を生成するには、OpenRouter の API キーが必要です。",
+      "OpenRouter でテキストを生成するには、OpenRouter の API キーが必要です。",
     openrouterSttKeyRequired:
       "OpenRouter で文字起こしをするには、OpenRouter の API キーが必要です。",
     sttGroqAutoHint:
@@ -125,13 +125,13 @@ export const ja: typeof en = {
     textTaskRefined: (changed: number, total: number, cached = false) =>
       `文字起こしの修正完了 - ${changed}/${total} 行を変更${cached ? " [⚡ キャッシュ利用]" : ""}`,
     textTaskRefineFallbackWarn: (fallbackChunks: number, totalChunks: number) =>
-      `${fallbackChunks}/${totalChunks} チャンクはモデルの答えが元の行と対応しなかったため、元の文字をそのまま使いました`,
+      `${fallbackChunks}/${totalChunks} チャンクはモデルの出力が元の行と対応しなかったため、元のテキストをそのまま使いました`,
     step2Refining: (provider: string, model: string, current: number, total: number) =>
       `✍️ [2/4] ${provider} (${model}) で文字起こしを修正中 [${current}/${total} チャンク]...`,
     step2Refined: (changed: number, total: number, cached = false) =>
       `✍️ [2/4] 文字起こしの修正完了 - ${changed}/${total} 行を変更${cached ? " [⚡ キャッシュ利用]" : ""}`,
     step2RefineFallbackWarn: (fallbackChunks: number, totalChunks: number) =>
-      `⚠️ [2/4] ${fallbackChunks}/${totalChunks} チャンクはモデルの答えが元の行と対応しなかったため、元の文字をそのまま使いました`,
+      `⚠️ [2/4] ${fallbackChunks}/${totalChunks} チャンクはモデルの出力が元の行と対応しなかったため、元のテキストをそのまま使いました`,
     step3Cached: (lang: string, count: number) => `  ✔ ${lang} 翻訳 (キャッシュ利用: ${count} 行)`,
     step3TranslatingMulti: (
       provider: string,
@@ -184,11 +184,11 @@ export const ja: typeof en = {
 
   translate: {
     step1Refining: (provider: string, model: string, current: number, total: number) =>
-      `✍️ [1/3] ${provider} (${model}) で字幕の文字を修正中 [${current}/${total} チャンク]...`,
+      `✍️ [1/3] ${provider} (${model}) で字幕のテキストを修正中 [${current}/${total} チャンク]...`,
     step1Refined: (changed: number, total: number, cached = false) =>
       `✍️ [1/3] 字幕の文字の修正完了 - ${changed}/${total} 行を変更${cached ? " [⚡ キャッシュ利用]" : ""}`,
     step1RefineFallbackWarn: (fallbackChunks: number, totalChunks: number) =>
-      `⚠️ [1/3] ${fallbackChunks}/${totalChunks} チャンクはモデルの答えが元の行と対応しなかったため、元の文字をそのまま使いました`,
+      `⚠️ [1/3] ${fallbackChunks}/${totalChunks} チャンクはモデルの出力が元の行と対応しなかったため、元のテキストをそのまま使いました`,
     started: (name: string) => `vsub-cli translate - 字幕翻訳開始: ${name}`,
     step1Parsing: "📖 [1/3] 字幕ファイルを読み込み・パース中...",
     step1Parsed: (count: number) =>
@@ -228,7 +228,7 @@ export const ja: typeof en = {
       `サポートされていないチャプターの形式です: "${input}". 利用可能な形式: ${supported}`,
     started: (file: string) => `vsub-cli chapters - チャプター生成開始: ${file}`,
     singleTargetLang: (used: string, requested: string) =>
-      `章立ては 1 つの言語でだけ作ります。"${requested}" の先頭の "${used}" を使います。`,
+      `チャプターは 1 つの言語でだけ作ります。"${requested}" の先頭の "${used}" を使います。`,
     step1Resolve: "文字起こしデータを取得中...",
     step1Parsed: (count: number) => `字幕データ ${count} 行を解析完了`,
     step2Generating: (provider: string, model: string, lang: string) =>
@@ -237,7 +237,7 @@ export const ja: typeof en = {
     step2Cached: (count: number) =>
       `キャッシュ済みチャプター ${count} 件を適用 [⚡ キャッシュ利用]`,
     tooFewChapters: (count: number) =>
-      `チャプターが ${count} 件しかありません。YouTube で章として表示されるのは、10 秒以上の章が 3 件以上あるときだけです。`,
+      `チャプターが ${count} 件しかありません。YouTube でチャプターとして表示されるのは、10 秒以上のチャプターが 3 件以上あるときだけです。`,
     step3Saving: "チャプターファイルを保存中...",
     step3Saved: (path: string) => `チャプターファイルを保存完了: ${path}`,
     noEntries: "チャプター生成対象の字幕データが見つかりませんでした。",
@@ -296,52 +296,52 @@ export const ja: typeof en = {
   embed: {
     started: (video: string, subtitles: number, chapters: number) => {
       const tracks = `${subtitles} トラック`;
-      const chapterCount = `章 ${chapters} 件`;
+      const chapterCount = `チャプター ${chapters} 件`;
       const counts = chapters ? (subtitles ? `${tracks}、${chapterCount}` : chapterCount) : tracks;
-      return `vsub-cli embed - ${subtitles ? "字幕トラック" : "章の"}埋め込み開始: ${video} (${counts})`;
+      return `vsub-cli embed - ${subtitles ? "字幕トラック" : "チャプターの"}埋め込み開始: ${video} (${counts})`;
     },
     videoNotFound: (path: string) => `動画ファイルが見つかりません: ${path}`,
     notVideoFile: (name: string) =>
       `動画ファイル以外の形式には字幕トラックを埋め込めません: ${name}`,
     subtitleNotFound: (path: string) => `字幕ファイルが見つかりません: ${path}`,
     noSubtitles: "動画に埋め込む字幕ファイルか、--chapters <ファイル> を指定してください。",
-    chaptersNotFound: (file: string) => `章のファイルが見つかりません: ${file}`,
+    chaptersNotFound: (file: string) => `チャプターファイルが見つかりません: ${file}`,
     chaptersUnsupportedFormat: (file: string) =>
-      `「${file}」から章を読めません。vsub chapters が書く .txt・.json・.vtt のファイルを指定してください。`,
+      `「${file}」からチャプターを読めません。vsub chapters が書く .txt・.json・.vtt のファイルを指定してください。`,
     chaptersInvalidLine: (file: string, line: number) =>
-      `「${file}」の ${line} 行目は章の行ではありません（「MM:SS 題」か「HH:MM:SS 題」の形にしてください）。`,
+      `「${file}」の ${line} 行目はチャプターの行ではありません（「MM:SS タイトル」か「HH:MM:SS タイトル」の形にしてください）。`,
     chaptersInvalidJson: (file: string) =>
-      `「${file}」は章の JSON ではありません（"seconds" と "title" を持つオブジェクトの配列にしてください）。`,
+      `「${file}」はチャプターの JSON ではありません（"seconds" と "title" を持つオブジェクトの配列にしてください）。`,
     chaptersInvalidVtt: (file: string) =>
-      `「${file}」は WebVTT の章のファイルではありません（先頭が WEBVTT で、各キューに題が要ります）。`,
-    chaptersEmpty: (file: string) => `「${file}」に章がありません。`,
+      `「${file}」は WebVTT のチャプターファイルではありません（先頭が WEBVTT で、各キューにタイトルが必要です）。`,
+    chaptersEmpty: (file: string) => `「${file}」にチャプターがありません。`,
     chaptersDuplicateStart: (file: string, time: string) =>
-      `「${file}」に、${time} から始まる章が 2 つ以上あります。`,
+      `「${file}」に、${time} から始まるチャプターが 2 つ以上あります。`,
     chaptersProbeFailed: (video: string, detail: string) =>
-      `「${video}」の長さと章を ffprobe で読めませんでした: ${detail}`,
+      `「${video}」の長さとチャプターを ffprobe で読めませんでした: ${detail}`,
     chaptersBeyondDuration: (file: string, time: string, duration: string) =>
-      `「${file}」の ${time} の章が、動画の終わり（${duration}）以降から始まっています。`,
+      `「${file}」の ${time} のチャプターが、動画の終わり（${duration}）以降から始まっています。`,
     existingChaptersWarning: (video: string, count: number) =>
-      `「${video}」には、もう章が ${count} 件あります。`,
+      `「${video}」には、すでにチャプターが ${count} 件あります。`,
     promptReplaceChapters: (count: number) =>
-      `出力では、新しい章（${count} 件）に置き換えますか？ (y/N): `,
+      `出力では、新しいチャプター（${count} 件）に置き換えますか？ (y/N): `,
     replaceChaptersAborted:
-      "⚠️  処理を中止しました（--replace-chapters を付けると、元の章を置き換えます）",
+      "⚠️  処理を中止しました（--replace-chapters を付けると、元のチャプターを置き換えます）",
     replaceChaptersRequired: (video: string, count: number) =>
-      `「${video}」には、もう章が ${count} 件あります。対話できない環境で置き換えるには、--replace-chapters を指定してください。`,
+      `「${video}」には、すでにチャプターが ${count} 件あります。対話できない環境で置き換えるには、--replace-chapters を指定してください。`,
     replaceChaptersWithoutChapters:
       "--replace-chapters は --chapters <ファイル> と一緒に指定してください。",
     unsupportedContainer: (file: string, ext: string, supported: string) =>
       `「${file}」には字幕トラックを埋め込めません。${ext || "（拡張子なし）"} のコンテナはソフトサブに対応していません（対応: ${supported}）。対応するコンテナの出力先を指定してください（例: -o <名前>.mkv）。`,
     stepEmbedding: (subtitles: number, chapters: number) => {
       if (chapters === 0) return "FFmpeg ストリームコピーで字幕トラックを埋め込み中...";
-      if (subtitles === 0) return "FFmpeg ストリームコピーで章を埋め込み中...";
-      return "FFmpeg ストリームコピーで字幕トラックと章を埋め込み中...";
+      if (subtitles === 0) return "FFmpeg ストリームコピーでチャプターを埋め込み中...";
+      return "FFmpeg ストリームコピーで字幕トラックとチャプターを埋め込み中...";
     },
     stepSaved: (path: string, subtitles: number, chapters: number) => {
       if (chapters === 0) return `字幕トラック埋め込み動画を保存完了: ${path}`;
-      if (subtitles === 0) return `章を埋め込んだ動画を保存完了: ${path}`;
-      return `字幕トラックと章を埋め込んだ動画を保存完了: ${path}`;
+      if (subtitles === 0) return `チャプターを埋め込んだ動画を保存完了: ${path}`;
+      return `字幕トラックとチャプターを埋め込んだ動画を保存完了: ${path}`;
     },
   },
 
@@ -372,11 +372,12 @@ export const ja: typeof en = {
     openaiCompatibleSttNotice:
       "  OpenAI 互換の文字起こしは、vsub config set（--openai-compatible-stt-base-url・--openai-compatible-stt-key・--openai-compatible-stt-model）か、環境変数 VSUB_OPENAI_COMPATIBLE_STT_* の URL・キー・モデルを使います。",
     openaiCompatibleLlmNotice:
-      "  OpenAI 互換の文章の生成は、vsub config set（--openai-compatible-llm-base-url・--openai-compatible-llm-key・--openai-compatible-llm-model）か、環境変数 VSUB_OPENAI_COMPATIBLE_LLM_* の URL・キー・モデルを使います。",
-    step1Title: "▶ [1/4] 文字起こしの提供元と API キー",
+      "  OpenAI 互換のテキスト生成は、vsub config set（--openai-compatible-llm-base-url・--openai-compatible-llm-key・--openai-compatible-llm-model）か、環境変数 VSUB_OPENAI_COMPATIBLE_LLM_* の URL・キー・モデルを使います。",
+    step1Title: "▶ [1/4] 文字起こしプロバイダーと API キー",
     step1Url: (url: string) => `  API キー取得先: ${url}`,
     currentSetting: (val: string) => `  現在の設定: ${val}`,
-    promptSttProvider: (current: string) => `  文字起こしの提供元 (openrouter/groq) [${current}]: `,
+    promptSttProvider: (current: string) =>
+      `  文字起こしプロバイダー (openrouter/groq) [${current}]: `,
     promptGroqCurrent: "  Groq API Key を入力 (Enter で現在の設定を維持): ",
     promptGroqNew: "  Groq API Key を入力 (Enter でスキップ): ",
     skippedGroq: "  ⚠️  Groq API キーをスキップしました (後から設定可能です)。\n",
@@ -396,9 +397,9 @@ export const ja: typeof en = {
     savedUnverified: "  ⚠️  未検証のままキーを設定対象に含めました。\n",
     usingEnvKeyUnverified:
       "  ⚠️  未検証のまま、環境変数のキーを使います (設定ファイルには保存しません)。\n",
-    step2Title: "▶ [2/4] 文章の生成の提供元と API キー (翻訳・チャプター・要約用)",
+    step2Title: "▶ [2/4] テキスト生成プロバイダーと API キー (翻訳・チャプター・要約用)",
     promptLlmProvider: (current: string) =>
-      `  文章の生成の提供元 (gemini/openrouter) [${current}]: `,
+      `  テキスト生成プロバイダー (gemini/openrouter) [${current}]: `,
     usingOpenRouterFromStep1: "  手順 1 の OpenRouter の API キーを使います。",
     step2Url: (url: string) => `  API キー取得先: ${url}`,
     promptGeminiCurrent: "  Gemini API Key を入力 (Enter で現在の設定を維持): ",
@@ -420,7 +421,8 @@ export const ja: typeof en = {
     promptGeminiModel: (current: string) => `  Gemini のモデル [${current}]: `,
     promptGroqModel: (current: string) => `  Groq の文字起こしモデル [${current}]: `,
     promptOpenRouterModel: (current: string) => `  OpenRouter の文字起こしモデル [${current}]: `,
-    promptOpenRouterLlmModel: (current: string) => `  OpenRouter の文章の生成モデル [${current}]: `,
+    promptOpenRouterLlmModel: (current: string) =>
+      `  OpenRouter のテキスト生成モデル [${current}]: `,
     configSaved: (path: string) =>
       `\n🎉 初期セットアップが正常に完了しました！\n設定保存先: ${path}\n`,
     configNotSaved: "このウィザードで入力した内容は保存されていません。",
@@ -443,7 +445,7 @@ export const ja: typeof en = {
       geminiApiKey: "Gemini の API キー",
       openrouterApiKey: "OpenRouter の API キー",
       transcription: "文字起こし",
-      textGeneration: "文章の生成",
+      textGeneration: "テキスト生成",
       refine: "文字起こしの修正",
       diarize: "話者の判別",
       keyterms: "用語集の keyterms",
@@ -455,15 +457,15 @@ export const ja: typeof en = {
       geminiModel: "Gemini のモデル",
       groqModel: "Groq のモデル",
       openrouterSttModel: "OpenRouter の文字起こしモデル",
-      openrouterLlmModel: "OpenRouter の文章生成モデル",
-      llmReasoningEffort: "文章生成の推論の量",
+      openrouterLlmModel: "OpenRouter のテキスト生成モデル",
+      llmReasoningEffort: "テキスト生成の推論レベル",
       openaiCompatibleSttBaseUrl: "OpenAI 互換の文字起こし URL",
       openaiCompatibleSttApiKey: "OpenAI 互換の文字起こし API キー",
       openaiCompatibleSttModel: "OpenAI 互換の文字起こしモデル",
-      openaiCompatibleLlmBaseUrl: "OpenAI 互換の文章生成 URL",
-      openaiCompatibleLlmApiKey: "OpenAI 互換の文章生成 API キー",
-      openaiCompatibleLlmModel: "OpenAI 互換の文章生成モデル",
-      openaiCompatibleLlmReasoningEffort: "OpenAI 互換の文章生成の推論の量",
+      openaiCompatibleLlmBaseUrl: "OpenAI 互換のテキスト生成 URL",
+      openaiCompatibleLlmApiKey: "OpenAI 互換のテキスト生成 API キー",
+      openaiCompatibleLlmModel: "OpenAI 互換のテキスト生成モデル",
+      openaiCompatibleLlmReasoningEffort: "OpenAI 互換のテキスト生成の推論レベル",
       concurrency: "並行数",
       maxLength: "字幕の最大文字数",
       burnPosition: "焼き込みの位置",
@@ -475,7 +477,7 @@ export const ja: typeof en = {
     disabled: "無効",
     keytermsDefault: "既定（microsoft/mai-transcribe-2.5 にだけ送る）",
     chars: (n: number) => `${n} 文字`,
-    invalidProvider: (provider: string) => `不明な提供元 "${provider}"`,
+    invalidProvider: (provider: string) => `不明なプロバイダー "${provider}"`,
     setNothing:
       "⚠️ 保存する設定を指定してください。(例: vsub config set --gemini-model gemini-3.8-flash)",
     invalidDisplayLang: (value: string) =>
@@ -527,7 +529,7 @@ export const ja: typeof en = {
   },
   openaiCompatible: {
     notConfigured: (side: "stt" | "llm") =>
-      `OpenAI 互換の${side === "stt" ? "文字起こし" : "文章の生成"}が設定されていません:`,
+      `OpenAI 互換の${side === "stt" ? "文字起こし" : "テキスト生成"}が設定されていません:`,
     baseUrlRequired: (side: "stt" | "llm") =>
       `URL: VSUB_OPENAI_COMPATIBLE_${side === "stt" ? "STT" : "LLM"}_BASE_URL を設定するか、vsub config set --openai-compatible-${side}-base-url <url> を実行してください（例: http://localhost:${side === "stt" ? "8000" : "11434"}/v1）`,
     baseUrlInvalid: (side: "stt" | "llm", value: string) =>

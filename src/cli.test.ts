@@ -470,7 +470,7 @@ describe("CLI integration harness", () => {
     it.each(["en", "ja"] as const)(
       "shows common effort without rejecting invalid settings (%s)",
       async (lang) => {
-        const label = lang === "en" ? "LLM Reasoning Effort" : "文章生成の推論の量";
+        const label = lang === "en" ? "LLM Reasoning Effort" : "テキスト生成の推論レベル";
         for (const value of [" Medium ", " Bogus ", " "]) {
           logSpy.mockClear();
           vi.mocked(getConfig).mockReturnValue({
@@ -520,7 +520,7 @@ describe("CLI integration harness", () => {
       const label =
         lang === "en"
           ? "OpenAI-compatible LLM Reasoning Effort"
-          : "OpenAI 互換の文章生成の推論の量";
+          : "OpenAI 互換のテキスト生成の推論レベル";
       vi.mocked(getConfig).mockReturnValue({
         ...mockConfig,
         openaiCompatibleLlmModel: "test-llm",
@@ -2382,9 +2382,9 @@ describe("CLI integration harness", () => {
       {
         withSubtitle: false,
         lang: "ja",
-        start: "FFmpeg ストリームコピーで章を埋め込み中...",
-        saved: "章を埋め込んだ動画を保存完了: ",
-        chapters: /章数.*2 件/,
+        start: "FFmpeg ストリームコピーでチャプターを埋め込み中...",
+        saved: "チャプターを埋め込んだ動画を保存完了: ",
+        chapters: /チャプター数.*2 件/,
         subtitles: /字幕行数/,
       },
       {
@@ -3125,7 +3125,7 @@ describe("CLI integration harness", () => {
           const rows = stripVTControlCharacters(logSpy.mock.calls.flat().join("\n"))
             .split("\n")
             .filter((line) => line.includes(" : "));
-          const generationLabel = lang === "en" ? "Text Generation" : "文章の生成";
+          const generationLabel = lang === "en" ? "Text Generation" : "テキスト生成";
           const index = rows.findIndex((line) => line.split(" : ")[0]?.trim() === generationLabel);
           expect(index).toBeGreaterThanOrEqual(0);
           const refineRow = rows[index + 1]?.split(" : ");

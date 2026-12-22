@@ -299,7 +299,7 @@ describe("pipeline.ts", () => {
     ],
     [
       "ja",
-      "話者の判別（--diarize）は、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 にだけ頼みます。「microsoft/mai-transcribe-2」には頼みません。",
+      "話者の判別（--diarize）に対応しているのは、OpenRouter の elevenlabs/scribe のモデルと microsoft/mai-transcribe-2.5 だけです。「microsoft/mai-transcribe-2」では話者の判別を行いません。",
     ],
   ] as const)("documents supported speaker models in the %s warning", (lang, warning) => {
     expect(
@@ -2100,7 +2100,7 @@ describe("pipeline.ts", () => {
 
         it("localizes the explicit multiple-language warning in Japanese", async () => {
           await run({ inputFile, cacheDir, targetLang: "ja,en", lang: "ja" });
-          const subject = task === "chapters" ? "章立て" : "要約";
+          const subject = task === "chapters" ? "チャプター" : "要約";
           expect(targetWarnings()).toEqual([
             `${subject}は 1 つの言語でだけ作ります。"ja,en" の先頭の "ja" を使います。`,
           ]);

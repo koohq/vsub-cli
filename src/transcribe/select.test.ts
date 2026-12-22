@@ -95,7 +95,7 @@ describe("resolveSttSettings", () => {
     it("throws an error for unsupported provider in Japanese", () => {
       const config = createDummyConfig();
       expect(() => resolveSttSettings(config, { sttProvider: "foo" }, "ja")).toThrow(
-        'サポートされていない文字起こし提供元です: "foo". 利用可能な提供元: openrouter, groq',
+        'サポートされていない文字起こしプロバイダーです: "foo". 利用可能なプロバイダー: openrouter, groq',
       );
     });
   });
